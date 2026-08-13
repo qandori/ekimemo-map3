@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
   const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
   const origin = host ? `${protocol}://${host}` : "http://localhost:3000";
-  const title = "駅圏 MAP LAB";
+  const title = "駅メモマップ3";
   const description =
     "日本全国の駅と廃駅を、ボロノイ図と近傍順位エリアで探索できる地図です。";
 
@@ -29,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: `${origin}/og.png`,
           width: 1200,
           height: 630,
-          alt: "駅圏 MAP LAB — 駅の近さを、地図で見る。",
+          alt: "駅メモマップ3 — 駅の近さを、地図で見る。",
         },
       ],
     },

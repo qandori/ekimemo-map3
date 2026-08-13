@@ -30,7 +30,7 @@ test("server-renders the station map application shell", async () => {
 
   const html = await response.text();
   assert.match(html, /lang="ja"/);
-  assert.match(html, /駅圏 MAP LAB/);
+  assert.match(html, /駅メモマップ3/);
   assert.match(html, />廃駅</);
   assert.match(html, />都道府県</);
   assert.match(html, />駅名</);
