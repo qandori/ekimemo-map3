@@ -165,9 +165,11 @@ export function StationMap() {
         .setView([36.45, 137.1], 5);
 
       leaflet
-        .tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-          maxZoom: 18,
-          attribution: "地理院タイル",
+        .tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+          subdomains: "abcd",
+          maxZoom: 20,
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
         })
         .addTo(map);
       leaflet.control.zoom({ position: "bottomright" }).addTo(map);

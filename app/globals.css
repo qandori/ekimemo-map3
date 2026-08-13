@@ -186,6 +186,10 @@ a:focus-visible {
   inset: 0;
 }
 
+.map .leaflet-tile-pane {
+  filter: saturate(0.72) brightness(1.025);
+}
+
 .station-rank-canvas,
 .station-boundary-canvas {
   position: absolute;
