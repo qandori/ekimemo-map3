@@ -111,7 +111,7 @@ self.onmessage = (event) => {
   const { id, key, rank, clip, lines } = event.data;
 
   try {
-    const maximumDepth = Math.max(0, Math.min(17, Number(rank) - 1));
+    const maximumDepth = Math.max(0, Math.min(20, Number(rank) - 1));
     const maximumDimension = Math.max(clip[2] - clip[0], clip[3] - clip[1]);
     const coordinateEpsilon = Math.max(maximumDimension * 1e-10, 1e-8);
     const lineEpsilon = coordinateEpsilon * Math.max(maximumDimension, 1);

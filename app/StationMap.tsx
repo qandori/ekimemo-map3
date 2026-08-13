@@ -760,7 +760,7 @@ export function StationMap() {
             onChange={(event) => setRank(Number(event.target.value))}
             aria-label="近さの順位"
           >
-            {Array.from({ length: 18 }, (_, index) => index + 1).map((value) => (
+            {Array.from({ length: 21 }, (_, index) => index + 1).map((value) => (
               <option key={value} value={value}>{value}</option>
             ))}
           </select>

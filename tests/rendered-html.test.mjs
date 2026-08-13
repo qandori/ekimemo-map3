@@ -35,6 +35,7 @@ test("server-renders the station map application shell", async () => {
   assert.match(html, />都道府県</);
   assert.match(html, />駅名</);
   assert.match(html, />順位</);
+  assert.match(html, /<option value="21">21<\/option>/);
   assert.match(html, /ボロノイ境界/);
   assert.match(html, /路線図/);
   assert.match(html, /順位領域/);
@@ -78,6 +79,7 @@ test("ships the exact order-region arrangement worker", async () => {
   assert.match(worker, /makeCell/);
   assert.match(worker, /stationEdges/);
   assert.match(worker, /boundarySegments/);
+  assert.match(worker, /Math\.min\(20, Number\(rank\) - 1\)/);
   assert.doesNotMatch(worker, /createImageData|imageSmoothingEnabled/);
 });
 
