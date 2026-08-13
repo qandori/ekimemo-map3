@@ -158,6 +158,9 @@ export function StationMap() {
   const boundaryCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rankCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const redrawRef = useRef<() => void>(() => undefined);
+  const stationClickRef = useRef<(event: Leaflet.LeafletMouseEvent) => void>(
+    () => undefined,
+  );
   const regionWorkerRef = useRef<Worker | null>(null);
   const regionRequestRef = useRef(0);
   const regionPendingKeyRef = useRef("");
@@ -299,7 +302,10 @@ export function StationMap() {
       boundaryCanvasRef.current = boundaryCanvas;
 
       const redraw = () => redrawRef.current();
+      const showStationName = (event: Leaflet.LeafletMouseEvent) =>
+        stationClickRef.current(event);
       map.on("moveend zoomend resize", redraw);
+      map.on("click", showStationName);
       mapRef.current = map;
       setMapReady(true);
       window.setTimeout(redraw, 0);
@@ -593,6 +599,58 @@ export function StationMap() {
     redrawRef.current = redraw;
     redraw();
   }, [redraw]);
+
+  useEffect(() => {
+    mapRef.current?.closePopup();
+    stationClickRef.current = (event) => {
+      const map = mapRef.current;
+      const leaflet = leafletRef.current;
+      if (!map || !leaflet || !showStations) return;
+
+      const hitRadius = map.getZoom() >= 10 ? 12 : 8;
+      let nearest: StationTuple | null = null;
+      let nearestDistance = hitRadius;
+      const clickPoint = event.containerPoint;
+
+      for (const station of visibleStations) {
+        const stationPoint = map.latLngToContainerPoint([
+          stationLat(station),
+          stationLng(station),
+        ]);
+        const distance = stationPoint.distanceTo(clickPoint);
+        if (distance <= nearestDistance) {
+          nearest = station;
+          nearestDistance = distance;
+        }
+      }
+
+      if (!nearest) {
+        map.closePopup();
+        return;
+      }
+
+      const content = document.createElement("div");
+      content.className = "station-popup-content";
+      const name = document.createElement("strong");
+      name.textContent = `${stationName(nearest)}駅`;
+      const detail = document.createElement("small");
+      detail.textContent = `${PREFECTURES[stationPrefecture(nearest) - 1]}${
+        stationClosed(nearest) ? "・廃駅" : ""
+      }`;
+      content.append(name, detail);
+
+      leaflet
+        .popup({
+          className: "station-name-popup",
+          closeButton: false,
+          autoPan: false,
+          offset: [0, -7],
+        })
+        .setLatLng([stationLat(nearest), stationLng(nearest)])
+        .setContent(content)
+        .openOn(map);
+    };
+  }, [showStations, visibleStations]);
 
   const selectStation = (station: StationTuple) => {
     setSelected(station);

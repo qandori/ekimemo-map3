@@ -94,3 +94,14 @@ test("ships the nationwide railway route layer", async () => {
     routeData.routes.reduce((count, route) => count + route[8].length, 0) > 1500,
   );
 });
+
+test("supports clicking station markers to show their names", async () => {
+  const stationMap = await readFile(
+    new URL("../app/StationMap.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(stationMap, /stationClickRef/);
+  assert.match(stationMap, /station-name-popup/);
+  assert.match(stationMap, /stationName\(nearest\)/);
+});

@@ -369,6 +369,32 @@ a:focus-visible {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
 }
 
+.station-name-popup .leaflet-popup-content-wrapper {
+  border-radius: 2px;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.24);
+}
+
+.station-name-popup .leaflet-popup-content {
+  margin: 8px 10px;
+}
+
+.station-popup-content {
+  display: grid;
+  gap: 2px;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.station-popup-content strong {
+  color: #263238;
+  font-size: 12px;
+}
+
+.station-popup-content small {
+  color: #757575;
+  font-size: 9px;
+}
+
 @media (max-width: 700px) {
   .map-toolbar {
     height: 104px;
