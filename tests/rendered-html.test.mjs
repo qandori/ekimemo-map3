@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+async function render() {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+  const { default: worker } = await import(workerUrl.href);
+
+  return worker.fetch(
+    new Request("http://localhost/", {
+      headers: { accept: "text/html", host: "localhost" },
+    }),
+    {
+      ASSETS: {
+        fetch: async () => new Response("Not found", { status: 404 }),
+      },
+    },
+    {
+      waitUntil() {},
+      passThroughOnException() {},
+    },
+  );
+}
+
+test("server-renders the station map application shell", async () => {
+  const response = await render();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+
+  const html = await response.text();
+  assert.match(html, /lang="ja"/);
+  assert.match(html, /駅圏 MAP LAB/);
+  assert.match(html, /駅を選択/);
+  assert.match(html, /近さの順位/);
+  assert.match(html, /ボロノイ境界/);
+  assert.match(html, /近傍順位の領域を表示します/);
+  assert.match(html, /og:image/);
+  assert.match(html, /\/og\.png/);
+  assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
+});
+
+test("ships the complete versioned station dataset", async () => {
+  const stationData = JSON.parse(
+    await readFile(new URL("../public/data/stations.json", import.meta.url), "utf8"),
+  );
+  const packageJson = await readFile(
+    new URL("../package.json", import.meta.url),
+    "utf8",
+  );
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+
+  assert.equal(stationData.version, 20260731);
+  assert.equal(stationData.license, "CC BY-SA 4.0");
+  assert.equal(stationData.stations.length, 9372);
+  assert.equal(
+    stationData.stations.filter((station) => station[7] === 1).length,
+    384,
+  );
+  assert.match(packageJson, /"leaflet"/);
+  assert.match(packageJson, /"d3-delaunay"/);
+  assert.doesNotMatch(packageJson, /react-loading-skeleton/);
+  assert.match(page, /<StationMap \/>/);
+  assert.doesNotMatch(page, /codex-preview|SkeletonPreview/);
+});
