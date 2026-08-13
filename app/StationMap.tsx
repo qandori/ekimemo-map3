@@ -30,6 +30,12 @@ type StationData = {
 
 type FilterMode = "all" | "active" | "closed";
 
+type ExactRegionResult = {
+  key: string;
+  cells: Array<Array<[number, number]>>;
+  boundarySegments: Array<[[number, number], [number, number]]>;
+};
+
 const PREFECTURES = [
   "北海道",
   "青森県",
@@ -114,6 +120,10 @@ export function StationMap() {
   const boundaryCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rankCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const redrawRef = useRef<() => void>(() => undefined);
+  const regionWorkerRef = useRef<Worker | null>(null);
+  const regionRequestRef = useRef(0);
+  const regionPendingKeyRef = useRef("");
+  const regionResultRef = useRef<ExactRegionResult | null>(null);
 
   const [data, setData] = useState<StationData | null>(null);
   const [query, setQuery] = useState("");
@@ -128,6 +138,7 @@ export function StationMap() {
   const [mapReady, setMapReady] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [regionError, setRegionError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -144,6 +155,47 @@ export function StationMap() {
       });
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const worker = new Worker("/order-region-worker.js");
+    regionWorkerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent<ExactRegionResult & {
+      id: number;
+      error?: string;
+    }>) => {
+      if (event.data.id !== regionRequestRef.current) return;
+      regionPendingKeyRef.current = "";
+      setRendering(false);
+
+      if (event.data.error) {
+        regionResultRef.current = null;
+        setRegionError(event.data.error);
+        redrawRef.current();
+        return;
+      }
+
+      regionResultRef.current = {
+        key: event.data.key,
+        cells: event.data.cells,
+        boundarySegments: event.data.boundarySegments,
+      };
+      setRegionError(null);
+      redrawRef.current();
+    };
+
+    worker.onerror = () => {
+      regionPendingKeyRef.current = "";
+      regionResultRef.current = null;
+      setRendering(false);
+      setRegionError("順位領域を計算できませんでした。");
+    };
+
+    return () => {
+      worker.terminate();
+      regionWorkerRef.current = null;
     };
   }, []);
 
@@ -315,99 +367,116 @@ export function StationMap() {
     const rankContext = rankLayer.context;
     if (!selected || !showRankRegion) return;
 
-    setRendering(true);
-    window.requestAnimationFrame(() => {
+    const projectionZoom = 12;
+    const selectedWorld = map.project(
+      [stationLat(selected), stationLng(selected)],
+      projectionZoom,
+    );
+    const calculationBounds = map.getBounds().pad(0.08);
+    const northwest = map.project(
+      [calculationBounds.getNorth(), calculationBounds.getWest()],
+      projectionZoom,
+    );
+    const southeast = map.project(
+      [calculationBounds.getSouth(), calculationBounds.getEast()],
+      projectionZoom,
+    );
+    const clip: [number, number, number, number] = [
+      Math.min(northwest.x, southeast.x) - selectedWorld.x,
+      Math.min(northwest.y, southeast.y) - selectedWorld.y,
+      Math.max(northwest.x, southeast.x) - selectedWorld.x,
+      Math.max(northwest.y, southeast.y) - selectedWorld.y,
+    ];
+    const key = [
+      selected[1],
+      rank,
+      ...clip.map((coordinate) => coordinate.toFixed(2)),
+    ].join(":");
+    const exactRegion = regionResultRef.current;
+
+    if (exactRegion?.key === key) {
       const selectedPoint = map.latLngToContainerPoint([
         stationLat(selected),
         stationLng(selected),
       ]);
-      const corners = [
-        [0, 0],
-        [width, 0],
-        [width, height],
-        [0, height],
-      ];
-      const maxDistanceSquared = Math.max(
-        ...corners.map(([x, y]) =>
-          Math.hypot(x - selectedPoint.x, y - selectedPoint.y),
-        ),
-      );
-      const candidateLimitSquared = Math.pow(maxDistanceSquared * 2.02, 2);
-      const competitors: Array<[number, number]> = [];
+      const scale = 2 ** (map.getZoom() - projectionZoom);
 
-      for (const station of data.stations) {
-        if (station[1] === selected[1]) continue;
-        const point = map.latLngToContainerPoint([
-          stationLat(station),
-          stationLng(station),
-        ]);
-        const fromSelected =
-          Math.pow(point.x - selectedPoint.x, 2) +
-          Math.pow(point.y - selectedPoint.y, 2);
-        if (fromSelected <= candidateLimitSquared) {
-          competitors.push([point.x, point.y]);
-        }
-      }
-
-      const step = width >= 900 ? 13 : 11;
-      const columns = Math.ceil(width / step);
-      const rows = Math.ceil(height / step);
-      const mask = new Uint8Array(columns * rows);
-      const lowResolution = document.createElement("canvas");
-      lowResolution.width = columns;
-      lowResolution.height = rows;
-      const lowContext = lowResolution.getContext("2d");
-      if (!lowContext) return;
-      const pixels = lowContext.createImageData(columns, rows);
-
-      for (let row = 0; row < rows; row += 1) {
-        const y = row * step + step / 2;
-        for (let column = 0; column < columns; column += 1) {
-          const x = column * step + step / 2;
-          const selectedDistance =
-            Math.pow(x - selectedPoint.x, 2) + Math.pow(y - selectedPoint.y, 2);
-          let closer = 0;
-          for (const [competitorX, competitorY] of competitors) {
-            const competitorDistance =
-              Math.pow(x - competitorX, 2) + Math.pow(y - competitorY, 2);
-            if (competitorDistance < selectedDistance) {
-              closer += 1;
-              if (closer >= rank) break;
-            }
-          }
-          if (closer < rank) {
-            const index = row * columns + column;
-            mask[index] = 1;
-            pixels.data[index * 4] = 20;
-            pixels.data[index * 4 + 1] = 170;
-            pixels.data[index * 4 + 2] = 148;
-            pixels.data[index * 4 + 3] = 82;
-          }
-        }
-      }
-
-      lowContext.putImageData(pixels, 0, 0);
-      rankContext.imageSmoothingEnabled = true;
-      rankContext.drawImage(lowResolution, 0, 0, width, height);
       rankContext.beginPath();
-      for (let row = 0; row < rows; row += 1) {
-        for (let column = 0; column < columns; column += 1) {
-          const index = row * columns + column;
-          if (!mask[index]) continue;
-          if (column + 1 < columns && !mask[index + 1]) {
-            rankContext.moveTo((column + 1) * step, row * step);
-            rankContext.lineTo((column + 1) * step, (row + 1) * step);
-          }
-          if (row + 1 < rows && !mask[index + columns]) {
-            rankContext.moveTo(column * step, (row + 1) * step);
-            rankContext.lineTo((column + 1) * step, (row + 1) * step);
-          }
+      for (const polygon of exactRegion.cells) {
+        if (polygon.length < 3) continue;
+        rankContext.moveTo(
+          selectedPoint.x + polygon[0][0] * scale,
+          selectedPoint.y + polygon[0][1] * scale,
+        );
+        for (let vertex = 1; vertex < polygon.length; vertex += 1) {
+          rankContext.lineTo(
+            selectedPoint.x + polygon[vertex][0] * scale,
+            selectedPoint.y + polygon[vertex][1] * scale,
+          );
         }
+        rankContext.closePath();
       }
-      rankContext.strokeStyle = "rgba(0, 124, 111, 0.94)";
-      rankContext.lineWidth = 2;
+      rankContext.fillStyle = "rgba(20, 170, 148, 0.28)";
+      rankContext.fill("nonzero");
+
+      rankContext.beginPath();
+      for (const [start, end] of exactRegion.boundarySegments) {
+        rankContext.moveTo(
+          selectedPoint.x + start[0] * scale,
+          selectedPoint.y + start[1] * scale,
+        );
+        rankContext.lineTo(
+          selectedPoint.x + end[0] * scale,
+          selectedPoint.y + end[1] * scale,
+        );
+      }
+      rankContext.strokeStyle = "rgba(0, 124, 111, 0.96)";
+      rankContext.lineWidth = 1.8;
       rankContext.stroke();
-      setRendering(false);
+      return;
+    }
+
+    if (regionPendingKeyRef.current === key || !regionWorkerRef.current) return;
+
+    const clipCorners: Array<[number, number]> = [
+      [clip[0], clip[1]],
+      [clip[2], clip[1]],
+      [clip[2], clip[3]],
+      [clip[0], clip[3]],
+    ];
+    const lines: Array<[number, number, number]> = [];
+
+    for (const station of data.stations) {
+      if (station[1] === selected[1]) continue;
+      const competitorWorld = map.project(
+        [stationLat(station), stationLng(station)],
+        projectionZoom,
+      );
+      const vectorX = competitorWorld.x - selectedWorld.x;
+      const vectorY = competitorWorld.y - selectedWorld.y;
+      const lengthSquared = vectorX * vectorX + vectorY * vectorY;
+      if (lengthSquared < 1e-12) continue;
+      const constant = lengthSquared / 2;
+      const maximumDotProduct = Math.max(
+        ...clipCorners.map(([x, y]) => vectorX * x + vectorY * y),
+      );
+      if (maximumDotProduct >= constant - 1e-8) {
+        lines.push([vectorX, vectorY, constant]);
+      }
+    }
+
+    const requestId = regionRequestRef.current + 1;
+    regionRequestRef.current = requestId;
+    regionPendingKeyRef.current = key;
+    regionResultRef.current = null;
+    setRegionError(null);
+    setRendering(true);
+    regionWorkerRef.current.postMessage({
+      id: requestId,
+      key,
+      rank,
+      clip,
+      lines,
     });
   }, [data, rank, selected, showRankRegion, showStations, showVoronoi, visibleStations]);
 
@@ -581,7 +650,8 @@ export function StationMap() {
           <div className="map-caption">
             <strong>{stationName(selected)}駅</strong>
             <span>が近い順で {rank}位以内になる領域</span>
-            {rendering && <em>計算中</em>}
+            {rendering && <em>凸セル計算中</em>}
+            {regionError && <em className="region-error">{regionError}</em>}
             <button
               type="button"
               aria-label="駅の選択を解除"

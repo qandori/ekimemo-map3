@@ -66,3 +66,16 @@ test("ships the complete versioned station dataset", async () => {
   assert.match(page, /<StationMap \/>/);
   assert.doesNotMatch(page, /codex-preview|SkeletonPreview/);
 });
+
+test("ships the exact order-region arrangement worker", async () => {
+  const worker = await readFile(
+    new URL("../public/order-region-worker.js", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(worker, /clipPolygon/);
+  assert.match(worker, /makeCell/);
+  assert.match(worker, /stationEdges/);
+  assert.match(worker, /boundarySegments/);
+  assert.doesNotMatch(worker, /createImageData|imageSmoothingEnabled/);
+});

@@ -330,6 +330,10 @@ a:focus-visible {
   font-style: normal;
 }
 
+.map-caption .region-error {
+  background: #c62828;
+}
+
 .map-caption button {
   width: 22px;
   height: 22px;
