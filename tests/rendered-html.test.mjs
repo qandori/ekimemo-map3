@@ -97,7 +97,7 @@ test("ships the nationwide railway route layer", async () => {
   );
 });
 
-test("supports clicking station markers to show their names", async () => {
+test("selects clicked station markers and shows their rank region", async () => {
   const stationMap = await readFile(
     new URL("../app/StationMap.tsx", import.meta.url),
     "utf8",
@@ -106,6 +106,8 @@ test("supports clicking station markers to show their names", async () => {
   assert.match(stationMap, /stationClickRef/);
   assert.match(stationMap, /station-name-popup/);
   assert.match(stationMap, /stationName\(nearest\)/);
+  assert.match(stationMap, /setSelected\(nearest\)/);
+  assert.match(stationMap, /setQuery\(stationName\(nearest\)\)/);
 });
 
 test("shows the first through nth-nearest stations from a draggable pin", async () => {

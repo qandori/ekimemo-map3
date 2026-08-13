@@ -711,6 +711,8 @@ export function StationMap() {
       }
 
       setQueryPoint(null);
+      setSelected(nearest);
+      setQuery(stationName(nearest));
 
       const content = document.createElement("div");
       content.className = "station-popup-content";
