@@ -56,6 +56,14 @@ type ExactRegionResult = {
   boundarySegments: Array<[[number, number], [number, number]]>;
 };
 
+type PointQueryResult = {
+  point: [lat: number, lng: number];
+  rank: number;
+  station: StationTuple | null;
+  distanceMeters: number | null;
+  candidateCount: number;
+};
+
 const PREFECTURES = [
   "北海道",
   "青森県",
@@ -114,6 +122,37 @@ const stationPrefecture = (station: StationTuple) => station[6];
 const stationClosed = (station: StationTuple) => station[7] === 1;
 const routeClosed = (route: RouteTuple) => route[3] === 1;
 
+function rankingPoint(lat: number, lng: number): [number, number] {
+  const sine = Math.max(
+    -0.9999,
+    Math.min(0.9999, Math.sin((lat * Math.PI) / 180)),
+  );
+  return [
+    (lng + 180) / 360,
+    0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI),
+  ];
+}
+
+function distanceMeters(
+  from: [number, number],
+  to: [number, number],
+) {
+  const radians = Math.PI / 180;
+  const deltaLat = (to[0] - from[0]) * radians;
+  const deltaLng = (to[1] - from[1]) * radians;
+  const fromLat = from[0] * radians;
+  const toLat = to[0] * radians;
+  const haversine =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(fromLat) * Math.cos(toLat) * Math.sin(deltaLng / 2) ** 2;
+  return 6371008.8 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function formatDistance(meters: number) {
+  if (meters < 1000) return `約 ${Math.round(meters)} m`;
+  return `約 ${(meters / 1000).toFixed(meters < 10000 ? 2 : 1)} km`;
+}
+
 function readableRouteColor(color: string) {
   const match = /^#([0-9a-f]{6})$/i.exec(color);
   if (!match) return "#607d8b";
@@ -170,6 +209,7 @@ export function StationMap() {
   const [routeData, setRouteData] = useState<RouteData | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<StationTuple | null>(null);
+  const [queryPoint, setQueryPoint] = useState<[number, number] | null>(null);
   const [rank, setRank] = useState(5);
   const [filter, setFilter] = useState<FilterMode>("all");
   const [prefecture, setPrefecture] = useState(0);
@@ -357,6 +397,36 @@ export function StationMap() {
       .slice(0, 9);
   }, [data, prefecture, query]);
 
+  const pointQueryResult = useMemo<PointQueryResult | null>(() => {
+    if (!queryPoint) return null;
+    const origin = rankingPoint(queryPoint[0], queryPoint[1]);
+    const ranked = visibleStations
+      .map((station) => {
+        const projected = rankingPoint(stationLat(station), stationLng(station));
+        return {
+          station,
+          distanceSquared:
+            (projected[0] - origin[0]) ** 2 +
+            (projected[1] - origin[1]) ** 2,
+        };
+      })
+      .sort(
+        (left, right) =>
+          left.distanceSquared - right.distanceSquared ||
+          left.station[1] - right.station[1],
+      );
+    const target = ranked[rank - 1]?.station ?? null;
+    return {
+      point: queryPoint,
+      rank,
+      station: target,
+      distanceMeters: target
+        ? distanceMeters(queryPoint, [stationLat(target), stationLng(target)])
+        : null,
+      candidateCount: ranked.length,
+    };
+  }, [queryPoint, rank, visibleStations]);
+
   const redraw = useCallback(() => {
     const map = mapRef.current;
     const leaflet = leafletRef.current;
@@ -463,6 +533,44 @@ export function StationMap() {
           context.stroke();
         }
       }
+    }
+
+    if (pointQueryResult) {
+      const origin = map.latLngToContainerPoint(pointQueryResult.point);
+      context.save();
+
+      if (pointQueryResult.station) {
+        const target = map.latLngToContainerPoint([
+          stationLat(pointQueryResult.station),
+          stationLng(pointQueryResult.station),
+        ]);
+        context.beginPath();
+        context.moveTo(origin.x, origin.y);
+        context.lineTo(target.x, target.y);
+        context.setLineDash([5, 4]);
+        context.lineWidth = 1.4;
+        context.strokeStyle = "rgba(2, 119, 189, 0.78)";
+        context.stroke();
+
+        context.setLineDash([]);
+        context.beginPath();
+        context.arc(target.x, target.y, 7, 0, Math.PI * 2);
+        context.fillStyle = "rgba(255, 255, 255, 0.88)";
+        context.fill();
+        context.lineWidth = 2.5;
+        context.strokeStyle = "#f9a825";
+        context.stroke();
+      }
+
+      context.setLineDash([]);
+      context.beginPath();
+      context.arc(origin.x, origin.y, 6, 0, Math.PI * 2);
+      context.fillStyle = "rgba(255, 255, 255, 0.92)";
+      context.fill();
+      context.lineWidth = 2.5;
+      context.strokeStyle = "#0277bd";
+      context.stroke();
+      context.restore();
     }
 
     if (selected) {
@@ -593,7 +701,7 @@ export function StationMap() {
       clip,
       lines,
     });
-  }, [data, filter, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
+  }, [data, filter, pointQueryResult, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
 
   useEffect(() => {
     redrawRef.current = redraw;
@@ -605,29 +713,34 @@ export function StationMap() {
     stationClickRef.current = (event) => {
       const map = mapRef.current;
       const leaflet = leafletRef.current;
-      if (!map || !leaflet || !showStations) return;
+      if (!map || !leaflet) return;
 
-      const hitRadius = map.getZoom() >= 10 ? 12 : 8;
+      const hitRadius = map.getZoom() >= 10 ? 12 : 6;
       let nearest: StationTuple | null = null;
       let nearestDistance = hitRadius;
       const clickPoint = event.containerPoint;
 
-      for (const station of visibleStations) {
-        const stationPoint = map.latLngToContainerPoint([
-          stationLat(station),
-          stationLng(station),
-        ]);
-        const distance = stationPoint.distanceTo(clickPoint);
-        if (distance <= nearestDistance) {
-          nearest = station;
-          nearestDistance = distance;
+      if (showStations) {
+        for (const station of visibleStations) {
+          const stationPoint = map.latLngToContainerPoint([
+            stationLat(station),
+            stationLng(station),
+          ]);
+          const distance = stationPoint.distanceTo(clickPoint);
+          if (distance <= nearestDistance) {
+            nearest = station;
+            nearestDistance = distance;
+          }
         }
       }
 
       if (!nearest) {
         map.closePopup();
+        setQueryPoint([event.latlng.lat, event.latlng.lng]);
         return;
       }
+
+      setQueryPoint(null);
 
       const content = document.createElement("div");
       content.className = "station-popup-content";
@@ -652,7 +765,44 @@ export function StationMap() {
     };
   }, [showStations, visibleStations]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    const leaflet = leafletRef.current;
+    redrawRef.current();
+    if (!map || !leaflet || !pointQueryResult) return;
+
+    const content = document.createElement("div");
+    content.className = "station-popup-content point-query-content";
+    const heading = document.createElement("small");
+    heading.textContent = `${pointQueryResult.rank}番目に近い駅`;
+    const name = document.createElement("strong");
+    const detail = document.createElement("span");
+
+    if (pointQueryResult.station && pointQueryResult.distanceMeters !== null) {
+      name.textContent = `${stationName(pointQueryResult.station)}駅`;
+      detail.textContent = `${formatDistance(pointQueryResult.distanceMeters)}・${
+        PREFECTURES[stationPrefecture(pointQueryResult.station) - 1]
+      }${stationClosed(pointQueryResult.station) ? "・廃駅" : ""}`;
+    } else {
+      name.textContent = "該当する駅がありません";
+      detail.textContent = `現在の絞り込みは ${pointQueryResult.candidateCount}駅です`;
+    }
+    content.append(heading, name, detail);
+
+    leaflet
+      .popup({
+        className: "station-name-popup point-query-popup",
+        closeButton: false,
+        autoPan: false,
+        offset: [0, -7],
+      })
+      .setLatLng(pointQueryResult.point)
+      .setContent(content)
+      .openOn(map);
+  }, [pointQueryResult, showStations]);
+
   const selectStation = (station: StationTuple) => {
+    setQueryPoint(null);
     setSelected(station);
     setQuery(stationName(station));
     mapRef.current?.flyTo([stationLat(station), stationLng(station)], 12, {
@@ -664,6 +814,7 @@ export function StationMap() {
     setPrefecture(value);
     setSelected(null);
     setQuery("");
+    setQueryPoint(null);
     if (!data || !mapRef.current) return;
     if (!value) {
       mapRef.current.setView([36.45, 137.1], 5);
@@ -687,6 +838,7 @@ export function StationMap() {
     setPrefecture(0);
     setSelected(null);
     setQuery("");
+    setQueryPoint(null);
     mapRef.current?.setView([36.45, 137.1], 5);
   };
 

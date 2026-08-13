@@ -107,3 +107,15 @@ test("supports clicking station markers to show their names", async () => {
   assert.match(stationMap, /station-name-popup/);
   assert.match(stationMap, /stationName\(nearest\)/);
 });
+
+test("finds the nth-nearest station from a clicked map point", async () => {
+  const stationMap = await readFile(
+    new URL("../app/StationMap.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(stationMap, /pointQueryResult/);
+  assert.match(stationMap, /setQueryPoint\(\[event\.latlng\.lat/);
+  assert.match(stationMap, /番目に近い駅/);
+  assert.match(stationMap, /formatDistance/);
+});

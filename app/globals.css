@@ -395,6 +395,15 @@ a:focus-visible {
   font-size: 9px;
 }
 
+.point-query-content span {
+  color: #546e7a;
+  font-size: 10px;
+}
+
+.point-query-popup .leaflet-popup-tip {
+  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.12);
+}
+
 @media (max-width: 700px) {
   .map-toolbar {
     height: 104px;
