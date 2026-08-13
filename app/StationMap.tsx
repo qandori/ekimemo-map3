@@ -120,8 +120,11 @@ export function StationMap() {
   const [selected, setSelected] = useState<StationTuple | null>(null);
   const [rank, setRank] = useState(5);
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [prefecture, setPrefecture] = useState(0);
   const [showVoronoi, setShowVoronoi] = useState(true);
   const [showStations, setShowStations] = useState(true);
+  const [showRankRegion, setShowRankRegion] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -201,16 +204,28 @@ export function StationMap() {
 
   const visibleStations = useMemo(() => {
     if (!data) return [];
-    if (filter === "active") return data.stations.filter((station) => !stationClosed(station));
-    if (filter === "closed") return data.stations.filter(stationClosed);
-    return data.stations;
-  }, [data, filter]);
+    return data.stations.filter((station) => {
+      if (prefecture && stationPrefecture(station) !== prefecture) return false;
+      if (filter === "active") return !stationClosed(station);
+      if (filter === "closed") return stationClosed(station);
+      return true;
+    });
+  }, [data, filter, prefecture]);
+
+  const prefectureCounts = useMemo(() => {
+    const counts = Array.from({ length: 48 }, () => 0);
+    for (const station of data?.stations ?? []) {
+      counts[stationPrefecture(station)] += 1;
+    }
+    return counts;
+  }, [data]);
 
   const suggestions = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("ja");
     if (!needle || !data) return [];
     return data.stations
       .filter((station) => {
+        if (prefecture && stationPrefecture(station) !== prefecture) return false;
         return (
           stationName(station).toLocaleLowerCase("ja").includes(needle) ||
           stationKana(station).toLocaleLowerCase("ja").includes(needle)
@@ -222,7 +237,7 @@ export function StationMap() {
         return leftStarts - rightStarts || stationName(left).localeCompare(stationName(right), "ja");
       })
       .slice(0, 9);
-  }, [data, query]);
+  }, [data, prefecture, query]);
 
   const redraw = useCallback(() => {
     const map = mapRef.current;
@@ -296,7 +311,7 @@ export function StationMap() {
     }
 
     const rankContext = rankLayer.context;
-    if (!selected) return;
+    if (!selected || !showRankRegion) return;
 
     setRendering(true);
     window.requestAnimationFrame(() => {
@@ -392,7 +407,7 @@ export function StationMap() {
       rankContext.stroke();
       setRendering(false);
     });
-  }, [data, rank, selected, showStations, showVoronoi, visibleStations]);
+  }, [data, rank, selected, showRankRegion, showStations, showVoronoi, visibleStations]);
 
   useEffect(() => {
     redrawRef.current = redraw;
@@ -407,232 +422,186 @@ export function StationMap() {
     });
   };
 
-  const activeCount = data?.stations.filter((station) => !stationClosed(station)).length ?? 0;
-  const closedCount = (data?.stations.length ?? 0) - activeCount;
+  const selectPrefecture = (value: number) => {
+    setPrefecture(value);
+    setSelected(null);
+    setQuery("");
+    if (!data || !mapRef.current) return;
+    if (!value) {
+      mapRef.current.setView([36.45, 137.1], 5);
+      return;
+    }
+    const stations = data.stations.filter(
+      (station) => stationPrefecture(station) === value,
+    );
+    if (stations.length) {
+      mapRef.current.fitBounds(
+        stations.map(
+          (station) => [stationLat(station), stationLng(station)] as [number, number],
+        ),
+        { padding: [28, 28] },
+      );
+    }
+  };
+
+  const resetMap = () => {
+    setFilter("all");
+    setPrefecture(0);
+    setSelected(null);
+    setQuery("");
+    mapRef.current?.setView([36.45, 137.1], 5);
+  };
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-block">
-          <div className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-          </div>
-          <div>
-            <p className="eyebrow">STATION PROXIMITY EXPLORER</p>
-            <h1>駅圏 MAP LAB</h1>
-          </div>
+      <header className="map-toolbar">
+        <button className="top-link" type="button" onClick={resetMap}>
+          TOP
+        </button>
+
+        <label className="toolbar-field select-field">
+          <span>廃駅</span>
+          <select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as FilterMode)}
+          >
+            <option value="all">含む</option>
+            <option value="closed">のみ</option>
+            <option value="active">除く</option>
+          </select>
+        </label>
+
+        <label className="toolbar-field prefecture-field">
+          <span>都道府県</span>
+          <select
+            value={prefecture}
+            onChange={(event) => selectPrefecture(Number(event.target.value))}
+            disabled={!data}
+          >
+            <option value={0}>すべて</option>
+            {PREFECTURES.map((name, index) => (
+              <option value={index + 1} key={name}>
+                {name}（{prefectureCounts[index + 1]}駅）
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="toolbar-field station-field">
+          <label htmlFor="station-search">駅名</label>
+          <input
+            id="station-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={data ? "駅名を入力" : "読込中…"}
+            autoComplete="off"
+            disabled={!data}
+          />
+          {suggestions.length > 0 && query !== selected?.[2] && (
+            <ul className="suggestions" role="listbox" aria-label="駅の候補">
+              {suggestions.map((station) => (
+                <li key={station[1]}>
+                  <button type="button" onClick={() => selectStation(station)}>
+                    <span>{stationName(station)}</span>
+                    <small>
+                      {PREFECTURES[stationPrefecture(station) - 1]}
+                      {stationClosed(station) ? "・廃駅" : ""}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <div className="data-status" aria-live="polite">
-          <span className={data ? "status-dot loaded" : "status-dot"} />
-          {data ? `${data.stations.length.toLocaleString("ja-JP")}駅を読込済み` : "駅データを読込中"}
-        </div>
+
+        <label className="toolbar-field rank-field">
+          <span>順位</span>
+          <select
+            value={rank}
+            onChange={(event) => setRank(Number(event.target.value))}
+            aria-label="近さの順位"
+          >
+            {Array.from({ length: 18 }, (_, index) => index + 1).map((value) => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+        </label>
       </header>
 
-      <div className="workspace">
-        <aside className="control-panel">
-          <details open>
-            <summary>
-              <span>駅と順位を選ぶ</span>
-              <span className="summary-hint">操作パネル</span>
-            </summary>
-            <div className="panel-content">
-              <section className="control-section search-section">
-                <div className="section-heading">
-                  <span className="step-number">01</span>
-                  <div>
-                    <h2>駅を選択</h2>
-                    <p>駅名・ひらがなで検索</p>
-                  </div>
-                </div>
-                <div className="search-wrap">
-                  <label htmlFor="station-search" className="sr-only">
-                    駅名を検索
-                  </label>
-                  <input
-                    id="station-search"
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="例：東京、とうきょう"
-                    autoComplete="off"
-                    disabled={!data}
-                  />
-                  <span className="search-icon" aria-hidden="true">⌕</span>
-                  {suggestions.length > 0 && query !== selected?.[2] && (
-                    <ul className="suggestions" role="listbox" aria-label="駅の候補">
-                      {suggestions.map((station) => (
-                        <li key={station[1]}>
-                          <button type="button" onClick={() => selectStation(station)}>
-                            <span>
-                              <strong>{stationName(station)}</strong>
-                              <small>{stationKana(station)}</small>
-                            </span>
-                            <span className={stationClosed(station) ? "station-tag closed" : "station-tag"}>
-                              {stationClosed(station) ? "廃駅" : PREFECTURES[stationPrefecture(station) - 1]}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                {selected ? (
-                  <div className="selected-station">
-                    <span className="selected-pin" aria-hidden="true" />
-                    <div>
-                      <strong>{stationName(selected)}駅</strong>
-                      <span>
-                        {PREFECTURES[stationPrefecture(selected) - 1]}
-                        {stationClosed(selected) ? " · 廃駅" : " · 現役駅"}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="駅の選択を解除"
-                      onClick={() => {
-                        setSelected(null);
-                        setQuery("");
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ) : (
-                  <p className="empty-selection">検索結果から1駅を選んでください</p>
-                )}
-              </section>
+      <section className="map-stage" aria-label="日本全国の駅地図">
+        <div ref={mapNodeRef} className="map" />
+        {!mapReady && <div className="map-loading">地図を準備しています…</div>}
+        {error && <div className="map-error">{error}</div>}
 
-              <section className="control-section rank-section">
-                <div className="section-heading">
-                  <span className="step-number">02</span>
-                  <div>
-                    <h2>近さの順位</h2>
-                    <p>指定駅が何位以内になる場所か</p>
-                  </div>
-                </div>
-                <div className="rank-readout">
-                  <span>指定駅が</span>
-                  <strong>{rank}</strong>
-                  <span>番目以内</span>
-                </div>
-                <label htmlFor="rank-slider" className="sr-only">
-                  近さの順位
-                </label>
-                <input
-                  id="rank-slider"
-                  className="rank-slider"
-                  type="range"
-                  min="1"
-                  max="18"
-                  value={rank}
-                  onChange={(event) => setRank(Number(event.target.value))}
-                />
-                <div className="rank-ticks" aria-hidden="true">
-                  <span>1</span>
-                  <span>6</span>
-                  <span>12</span>
-                  <span>18</span>
-                </div>
-                <div className="quick-ranks" aria-label="順位のクイック選択">
-                  {[1, 3, 5, 10, 18].map((value) => (
-                    <button
-                      type="button"
-                      key={value}
-                      className={rank === value ? "active" : ""}
-                      onClick={() => setRank(value)}
-                    >
-                      {value}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="control-section display-section">
-                <div className="section-heading compact">
-                  <span className="step-number">03</span>
-                  <div>
-                    <h2>表示設定</h2>
-                  </div>
-                </div>
-                <div className="segmented-control" aria-label="駅の種類">
-                  {([
-                    ["all", "すべて"],
-                    ["active", "現役駅"],
-                    ["closed", "廃駅"],
-                  ] as Array<[FilterMode, string]>).map(([value, label]) => (
-                    <button
-                      type="button"
-                      key={value}
-                      className={filter === value ? "active" : ""}
-                      onClick={() => setFilter(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="toggle-grid">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={showVoronoi}
-                      onChange={(event) => setShowVoronoi(event.target.checked)}
-                    />
-                    <span className="toggle" />
-                    ボロノイ境界
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={showStations}
-                      onChange={(event) => setShowStations(event.target.checked)}
-                    />
-                    <span className="toggle" />
-                    駅ポイント
-                  </label>
-                </div>
-              </section>
-
-              <div className="dataset-note">
-                <div>
-                  <span>{activeCount.toLocaleString("ja-JP")}</span> 現役駅
-                </div>
-                <div>
-                  <span>{closedCount.toLocaleString("ja-JP")}</span> 廃駅
-                </div>
-              </div>
-              <p className="attribution-note">
-                駅データ：
-                <a href="https://github.com/Seo-4d696b75/station_database" target="_blank" rel="noreferrer">
-                  station_database
-                </a>
-                （CC BY-SA 4.0）
-              </p>
-            </div>
-          </details>
-        </aside>
-
-        <section className="map-stage" aria-label="日本全国の駅地図">
-          <div ref={mapNodeRef} className="map" />
-          {!mapReady && <div className="map-loading">地図を準備しています…</div>}
-          {error && <div className="map-error">{error}</div>}
-          <div className="map-legend">
-            <span><i className="legend-dot active" />現役駅</span>
-            <span><i className="legend-dot closed" />廃駅</span>
-            <span><i className="legend-area" />{rank}位以内の領域</span>
+        <div className={`floating-actions ${menuOpen ? "open" : ""}`}>
+          <div className="action-items" aria-hidden={!menuOpen}>
+            <button
+              type="button"
+              className={showVoronoi ? "active boundary" : "boundary"}
+              aria-label="ボロノイ境界"
+              aria-pressed={showVoronoi}
+              onClick={() => setShowVoronoi((value) => !value)}
+            >
+              ⌗
+            </button>
+            <button
+              type="button"
+              className={showStations ? "active stations" : "stations"}
+              aria-label="駅マーカー"
+              aria-pressed={showStations}
+              onClick={() => setShowStations((value) => !value)}
+            >
+              ●
+            </button>
+            <button
+              type="button"
+              className={showRankRegion ? "active region" : "region"}
+              aria-label="順位領域"
+              aria-pressed={showRankRegion}
+              onClick={() => setShowRankRegion((value) => !value)}
+            >
+              ◉
+            </button>
           </div>
+          <button
+            type="button"
+            className="menu-trigger"
+            aria-label="表示メニュー"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((value) => !value)}
+          >
+            {menuOpen ? "×" : "☰"}
+          </button>
+        </div>
+
+        {selected && (
           <div className="map-caption">
-            {selected ? (
-              <>
-                <span>{stationName(selected)}駅</span> が近い順で <strong>{rank}位以内</strong> になる領域
-              </>
-            ) : (
-              <>駅を選ぶと、近傍順位の領域を表示します</>
-            )}
+            <strong>{stationName(selected)}駅</strong>
+            <span>が近い順で {rank}位以内になる領域</span>
             {rendering && <em>計算中</em>}
+            <button
+              type="button"
+              aria-label="駅の選択を解除"
+              onClick={() => {
+                setSelected(null);
+                setQuery("");
+              }}
+            >
+              ×
+            </button>
           </div>
-        </section>
-      </div>
+        )}
+
+        <a
+          className="data-credit"
+          href="https://github.com/Seo-4d696b75/station_database"
+          target="_blank"
+          rel="noreferrer"
+        >
+          station data: CC BY-SA 4.0
+        </a>
+      </section>
     </main>
   );
 }

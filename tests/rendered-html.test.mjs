@@ -31,10 +31,13 @@ test("server-renders the station map application shell", async () => {
   const html = await response.text();
   assert.match(html, /lang="ja"/);
   assert.match(html, /駅圏 MAP LAB/);
-  assert.match(html, /駅を選択/);
-  assert.match(html, /近さの順位/);
+  assert.match(html, />廃駅</);
+  assert.match(html, />都道府県</);
+  assert.match(html, />駅名</);
+  assert.match(html, />順位</);
   assert.match(html, /ボロノイ境界/);
-  assert.match(html, /近傍順位の領域を表示します/);
+  assert.match(html, /順位領域/);
+  assert.match(html, /表示メニュー/);
   assert.match(html, /og:image/);
   assert.match(html, /\/og\.png/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
