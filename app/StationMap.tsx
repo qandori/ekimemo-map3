@@ -28,6 +28,26 @@ type StationData = {
   stations: StationTuple[];
 };
 
+type RouteTuple = [
+  code: number,
+  name: string,
+  color: string,
+  closed: number,
+  west: number,
+  south: number,
+  east: number,
+  north: number,
+  paths: Array<Array<[lng: number, lat: number]>>,
+];
+
+type RouteData = {
+  version: number;
+  source: string;
+  license: string;
+  coordinateScale: number;
+  routes: RouteTuple[];
+};
+
 type FilterMode = "all" | "active" | "closed";
 
 type ExactRegionResult = {
@@ -92,6 +112,24 @@ const stationLat = (station: StationTuple) => station[4];
 const stationLng = (station: StationTuple) => station[5];
 const stationPrefecture = (station: StationTuple) => station[6];
 const stationClosed = (station: StationTuple) => station[7] === 1;
+const routeClosed = (route: RouteTuple) => route[3] === 1;
+
+function readableRouteColor(color: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return "#607d8b";
+  const value = Number.parseInt(match[1], 16);
+  let red = (value >> 16) & 255;
+  let green = (value >> 8) & 255;
+  let blue = value & 255;
+  const luminance = red * 0.299 + green * 0.587 + blue * 0.114;
+  if (luminance > 178) {
+    const factor = 178 / luminance;
+    red = Math.round(red * factor);
+    green = Math.round(green * factor);
+    blue = Math.round(blue * factor);
+  }
+  return `rgb(${red} ${green} ${blue})`;
+}
 
 function resizeCanvas(
   canvas: HTMLCanvasElement,
@@ -126,12 +164,14 @@ export function StationMap() {
   const regionResultRef = useRef<ExactRegionResult | null>(null);
 
   const [data, setData] = useState<StationData | null>(null);
+  const [routeData, setRouteData] = useState<RouteData | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<StationTuple | null>(null);
   const [rank, setRank] = useState(5);
   const [filter, setFilter] = useState<FilterMode>("all");
   const [prefecture, setPrefecture] = useState(0);
   const [showVoronoi, setShowVoronoi] = useState(true);
+  const [showRoutes, setShowRoutes] = useState(true);
   const [showStations, setShowStations] = useState(true);
   const [showRankRegion, setShowRankRegion] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -152,6 +192,24 @@ export function StationMap() {
       })
       .catch(() => {
         if (active) setError("駅データを読み込めませんでした。再読み込みしてください。");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/data/routes.json")
+      .then((response) => {
+        if (!response.ok) throw new Error("route data unavailable");
+        return response.json() as Promise<RouteData>;
+      })
+      .then((result) => {
+        if (active) setRouteData(result);
+      })
+      .catch(() => {
+        // The station map remains usable if the optional route layer fails.
       });
     return () => {
       active = false;
@@ -317,6 +375,57 @@ export function StationMap() {
       return [point.x, point.y] as [number, number];
     });
 
+    if (showRoutes && routeData) {
+      const routeBounds = map.getBounds().pad(0.12);
+      const scale = routeData.coordinateScale;
+      const zoom = map.getZoom();
+      context.save();
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.globalAlpha = zoom >= 9 ? 0.58 : zoom >= 7 ? 0.46 : 0.34;
+      context.lineWidth = zoom >= 11 ? 1.45 : zoom >= 8 ? 1.05 : 0.72;
+
+      for (const route of routeData.routes) {
+        if (filter === "active" && routeClosed(route)) continue;
+        if (filter === "closed" && !routeClosed(route)) continue;
+        const west = route[4] / scale;
+        const south = route[5] / scale;
+        const east = route[6] / scale;
+        const north = route[7] / scale;
+        if (
+          east < routeBounds.getWest() ||
+          west > routeBounds.getEast() ||
+          north < routeBounds.getSouth() ||
+          south > routeBounds.getNorth()
+        ) {
+          continue;
+        }
+
+        context.beginPath();
+        for (const path of route[8]) {
+          if (path.length < 2) continue;
+          const first = map.latLngToContainerPoint([
+            path[0][1] / scale,
+            path[0][0] / scale,
+          ]);
+          context.moveTo(first.x, first.y);
+          for (let index = 1; index < path.length; index += 1) {
+            const point = map.latLngToContainerPoint([
+              path[index][1] / scale,
+              path[index][0] / scale,
+            ]);
+            context.lineTo(point.x, point.y);
+          }
+        }
+        context.setLineDash(routeClosed(route) ? [4, 3] : []);
+        context.strokeStyle = routeClosed(route)
+          ? "#68777d"
+          : readableRouteColor(route[2]);
+        context.stroke();
+      }
+      context.restore();
+    }
+
     if (showVoronoi && points.length > 2) {
       const delaunay = Delaunay.from(points);
       const voronoi = delaunay.voronoi([0, 0, width, height]);
@@ -478,7 +587,7 @@ export function StationMap() {
       clip,
       lines,
     });
-  }, [data, rank, selected, showRankRegion, showStations, showVoronoi, visibleStations]);
+  }, [data, filter, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
 
   useEffect(() => {
     redrawRef.current = redraw;
@@ -607,6 +716,15 @@ export function StationMap() {
 
         <div className={`floating-actions ${menuOpen ? "open" : ""}`}>
           <div className="action-items" aria-hidden={!menuOpen}>
+            <button
+              type="button"
+              className={showRoutes ? "active routes" : "routes"}
+              aria-label="路線図"
+              aria-pressed={showRoutes}
+              onClick={() => setShowRoutes((value) => !value)}
+            >
+              ━
+            </button>
             <button
               type="button"
               className={showVoronoi ? "active boundary" : "boundary"}

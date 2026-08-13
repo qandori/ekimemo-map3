@@ -36,6 +36,7 @@ test("server-renders the station map application shell", async () => {
   assert.match(html, />駅名</);
   assert.match(html, />順位</);
   assert.match(html, /ボロノイ境界/);
+  assert.match(html, /路線図/);
   assert.match(html, /順位領域/);
   assert.match(html, /表示メニュー/);
   assert.match(html, /og:image/);
@@ -78,4 +79,18 @@ test("ships the exact order-region arrangement worker", async () => {
   assert.match(worker, /stationEdges/);
   assert.match(worker, /boundarySegments/);
   assert.doesNotMatch(worker, /createImageData|imageSmoothingEnabled/);
+});
+
+test("ships the nationwide railway route layer", async () => {
+  const routeData = JSON.parse(
+    await readFile(new URL("../public/data/routes.json", import.meta.url), "utf8"),
+  );
+
+  assert.equal(routeData.version, 20260731);
+  assert.equal(routeData.license, "CC BY 4.0");
+  assert.equal(routeData.routes.length, 634);
+  assert.equal(routeData.routes.filter((route) => route[3] === 1).length, 32);
+  assert.ok(
+    routeData.routes.reduce((count, route) => count + route[8].length, 0) > 1500,
+  );
 });

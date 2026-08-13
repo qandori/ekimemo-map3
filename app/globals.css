@@ -287,6 +287,10 @@ a:focus-visible {
   background: var(--teal);
 }
 
+.action-items .routes.active {
+  background: #607d8b;
+}
+
 .action-items .stations.active {
   background: var(--cyan);
 }
