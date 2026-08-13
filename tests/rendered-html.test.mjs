@@ -40,8 +40,8 @@ test("server-renders the station map application shell", async () => {
   assert.match(html, /路線図/);
   assert.match(html, /順位領域/);
   assert.match(html, /表示メニュー/);
-  assert.match(html, /og:image/);
-  assert.match(html, /\/og\.png/);
+  assert.doesNotMatch(html, /og:image/);
+  assert.doesNotMatch(html, /\/og\.png|summary_large_image/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
 });
 
