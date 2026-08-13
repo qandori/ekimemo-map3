@@ -748,8 +748,8 @@ export function StationMap() {
 
     const centerIcon = leaflet.divIcon({
       className: "radar-center-icon",
-      html: '<span aria-hidden="true"></span>',
-      iconSize: [28, 36],
+      html: '<span aria-hidden="true"><b></b></span>',
+      iconSize: [28, 34],
       iconAnchor: [14, 34],
     });
     const centerMarker = leaflet.marker(radarQueryResult.point, {
@@ -771,9 +771,9 @@ export function StationMap() {
         const numberIcon = leaflet.divIcon({
           className: "radar-station-icon",
           html: `<span>${index + 1}</span>`,
-          iconSize: [24, 34],
-          iconAnchor: [12, 32],
-          popupAnchor: [0, -30],
+          iconSize: [24, 30],
+          iconAnchor: [12, 30],
+          popupAnchor: [0, -28],
         });
         const content = document.createElement("div");
         content.className = "station-popup-content radar-station-content";

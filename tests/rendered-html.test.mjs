@@ -113,6 +113,10 @@ test("shows the first through nth-nearest stations from a draggable pin", async 
     new URL("../app/StationMap.tsx", import.meta.url),
     "utf8",
   );
+  const styles = await readFile(
+    new URL("../app/globals.css", import.meta.url),
+    "utf8",
+  );
 
   assert.match(stationMap, /radarQueryResult/);
   assert.match(stationMap, /setQueryPoint\(\[event\.latlng\.lat/);
@@ -122,4 +126,7 @@ test("shows the first through nth-nearest stations from a draggable pin", async 
   assert.match(stationMap, /\$\{index \+ 1\}番目に近い駅/);
   assert.match(stationMap, /1〜\{radarQueryResult\.stations\.length\}位/);
   assert.match(stationMap, /formatDistance/);
+  assert.match(stationMap, /iconAnchor: \[14, 34\]/);
+  assert.match(styles, /border-width: 14px 4px 0/);
+  assert.doesNotMatch(styles, /\.radar-center-icon > span \{[^}]*rotate/s);
 });
