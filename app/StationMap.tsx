@@ -56,11 +56,12 @@ type ExactRegionResult = {
   boundarySegments: Array<[[number, number], [number, number]]>;
 };
 
-type PointQueryResult = {
+type RadarQueryResult = {
   point: [lat: number, lng: number];
-  rank: number;
-  station: StationTuple | null;
-  distanceMeters: number | null;
+  stations: Array<{
+    station: StationTuple;
+    distanceMeters: number;
+  }>;
   candidateCount: number;
 };
 
@@ -204,6 +205,8 @@ export function StationMap() {
   const regionRequestRef = useRef(0);
   const regionPendingKeyRef = useRef("");
   const regionResultRef = useRef<ExactRegionResult | null>(null);
+  const radarCenterMarkerRef = useRef<Leaflet.Marker | null>(null);
+  const radarStationsLayerRef = useRef<Leaflet.LayerGroup | null>(null);
 
   const [data, setData] = useState<StationData | null>(null);
   const [routeData, setRouteData] = useState<RouteData | null>(null);
@@ -357,6 +360,8 @@ export function StationMap() {
       mapRef.current = null;
       boundaryCanvasRef.current = null;
       rankCanvasRef.current = null;
+      radarCenterMarkerRef.current = null;
+      radarStationsLayerRef.current = null;
     };
   }, []);
 
@@ -397,7 +402,7 @@ export function StationMap() {
       .slice(0, 9);
   }, [data, prefecture, query]);
 
-  const pointQueryResult = useMemo<PointQueryResult | null>(() => {
+  const radarQueryResult = useMemo<RadarQueryResult | null>(() => {
     if (!queryPoint) return null;
     const origin = rankingPoint(queryPoint[0], queryPoint[1]);
     const ranked = visibleStations
@@ -415,14 +420,15 @@ export function StationMap() {
           left.distanceSquared - right.distanceSquared ||
           left.station[1] - right.station[1],
       );
-    const target = ranked[rank - 1]?.station ?? null;
     return {
       point: queryPoint,
-      rank,
-      station: target,
-      distanceMeters: target
-        ? distanceMeters(queryPoint, [stationLat(target), stationLng(target)])
-        : null,
+      stations: ranked.slice(0, rank).map(({ station }) => ({
+        station,
+        distanceMeters: distanceMeters(queryPoint, [
+          stationLat(station),
+          stationLng(station),
+        ]),
+      })),
       candidateCount: ranked.length,
     };
   }, [queryPoint, rank, visibleStations]);
@@ -533,44 +539,6 @@ export function StationMap() {
           context.stroke();
         }
       }
-    }
-
-    if (pointQueryResult) {
-      const origin = map.latLngToContainerPoint(pointQueryResult.point);
-      context.save();
-
-      if (pointQueryResult.station) {
-        const target = map.latLngToContainerPoint([
-          stationLat(pointQueryResult.station),
-          stationLng(pointQueryResult.station),
-        ]);
-        context.beginPath();
-        context.moveTo(origin.x, origin.y);
-        context.lineTo(target.x, target.y);
-        context.setLineDash([5, 4]);
-        context.lineWidth = 1.4;
-        context.strokeStyle = "rgba(2, 119, 189, 0.78)";
-        context.stroke();
-
-        context.setLineDash([]);
-        context.beginPath();
-        context.arc(target.x, target.y, 7, 0, Math.PI * 2);
-        context.fillStyle = "rgba(255, 255, 255, 0.88)";
-        context.fill();
-        context.lineWidth = 2.5;
-        context.strokeStyle = "#f9a825";
-        context.stroke();
-      }
-
-      context.setLineDash([]);
-      context.beginPath();
-      context.arc(origin.x, origin.y, 6, 0, Math.PI * 2);
-      context.fillStyle = "rgba(255, 255, 255, 0.92)";
-      context.fill();
-      context.lineWidth = 2.5;
-      context.strokeStyle = "#0277bd";
-      context.stroke();
-      context.restore();
     }
 
     if (selected) {
@@ -701,7 +669,7 @@ export function StationMap() {
       clip,
       lines,
     });
-  }, [data, filter, pointQueryResult, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
+  }, [data, filter, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
 
   useEffect(() => {
     redrawRef.current = redraw;
@@ -736,6 +704,8 @@ export function StationMap() {
 
       if (!nearest) {
         map.closePopup();
+        setSelected(null);
+        setQuery("");
         setQueryPoint([event.latlng.lat, event.latlng.lng]);
         return;
       }
@@ -768,38 +738,83 @@ export function StationMap() {
   useEffect(() => {
     const map = mapRef.current;
     const leaflet = leafletRef.current;
-    redrawRef.current();
-    if (!map || !leaflet || !pointQueryResult) return;
+    if (!map || !leaflet) return;
 
-    const content = document.createElement("div");
-    content.className = "station-popup-content point-query-content";
-    const heading = document.createElement("small");
-    heading.textContent = `${pointQueryResult.rank}番目に近い駅`;
-    const name = document.createElement("strong");
-    const detail = document.createElement("span");
+    radarCenterMarkerRef.current?.remove();
+    radarStationsLayerRef.current?.remove();
+    radarCenterMarkerRef.current = null;
+    radarStationsLayerRef.current = null;
+    if (!radarQueryResult) return;
 
-    if (pointQueryResult.station && pointQueryResult.distanceMeters !== null) {
-      name.textContent = `${stationName(pointQueryResult.station)}駅`;
-      detail.textContent = `${formatDistance(pointQueryResult.distanceMeters)}・${
-        PREFECTURES[stationPrefecture(pointQueryResult.station) - 1]
-      }${stationClosed(pointQueryResult.station) ? "・廃駅" : ""}`;
-    } else {
-      name.textContent = "該当する駅がありません";
-      detail.textContent = `現在の絞り込みは ${pointQueryResult.candidateCount}駅です`;
-    }
-    content.append(heading, name, detail);
+    const centerIcon = leaflet.divIcon({
+      className: "radar-center-icon",
+      html: '<span aria-hidden="true"></span>',
+      iconSize: [28, 36],
+      iconAnchor: [14, 34],
+    });
+    const centerMarker = leaflet.marker(radarQueryResult.point, {
+      draggable: true,
+      icon: centerIcon,
+      keyboard: true,
+      title: "ドラッグして検索地点を移動",
+      zIndexOffset: 1200,
+    });
+    centerMarker.on("dragend", (event) => {
+      const position = (event.target as Leaflet.Marker).getLatLng();
+      setQueryPoint([position.lat, position.lng]);
+    });
+    centerMarker.addTo(map);
+    radarCenterMarkerRef.current = centerMarker;
 
-    leaflet
-      .popup({
-        className: "station-name-popup point-query-popup",
-        closeButton: false,
-        autoPan: false,
-        offset: [0, -7],
-      })
-      .setLatLng(pointQueryResult.point)
-      .setContent(content)
-      .openOn(map);
-  }, [pointQueryResult, showStations]);
+    const stationMarkers = radarQueryResult.stations.map(
+      ({ station, distanceMeters: stationDistance }, index) => {
+        const numberIcon = leaflet.divIcon({
+          className: "radar-station-icon",
+          html: `<span>${index + 1}</span>`,
+          iconSize: [24, 34],
+          iconAnchor: [12, 32],
+          popupAnchor: [0, -30],
+        });
+        const content = document.createElement("div");
+        content.className = "station-popup-content radar-station-content";
+        const heading = document.createElement("small");
+        heading.textContent = `${index + 1}番目に近い駅`;
+        const name = document.createElement("strong");
+        name.textContent = `${stationName(station)}駅`;
+        const detail = document.createElement("span");
+        detail.textContent = `${formatDistance(stationDistance)}・${
+          PREFECTURES[stationPrefecture(station) - 1]
+        }${stationClosed(station) ? "・廃駅" : ""}`;
+        content.append(heading, name, detail);
+
+        return leaflet
+          .marker([stationLat(station), stationLng(station)], {
+            icon: numberIcon,
+            keyboard: true,
+            title: `${index + 1}位 ${stationName(station)}駅`,
+            zIndexOffset: 1000 - index,
+          })
+          .bindPopup(content, {
+            className: "station-name-popup radar-station-popup",
+            closeButton: false,
+            autoPan: false,
+          });
+      },
+    );
+    const stationLayer = leaflet.layerGroup(stationMarkers).addTo(map);
+    radarStationsLayerRef.current = stationLayer;
+
+    return () => {
+      centerMarker.remove();
+      stationLayer.remove();
+      if (radarCenterMarkerRef.current === centerMarker) {
+        radarCenterMarkerRef.current = null;
+      }
+      if (radarStationsLayerRef.current === stationLayer) {
+        radarStationsLayerRef.current = null;
+      }
+    };
+  }, [mapReady, radarQueryResult]);
 
   const selectStation = (station: StationTuple) => {
     setQueryPoint(null);
@@ -987,6 +1002,25 @@ export function StationMap() {
                 setSelected(null);
                 setQuery("");
               }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {radarQueryResult && (
+          <div className="map-caption radar-caption">
+            <strong>1〜{radarQueryResult.stations.length}位</strong>
+            <span>の駅を表示中・青いピンをドラッグして移動</span>
+            {radarQueryResult.candidateCount < rank && (
+              <em className="region-error">
+                対象は{radarQueryResult.candidateCount}駅です
+              </em>
+            )}
+            <button
+              type="button"
+              aria-label="近い駅の表示を解除"
+              onClick={() => setQueryPoint(null)}
             >
               ×
             </button>

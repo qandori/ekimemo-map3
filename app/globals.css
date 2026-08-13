@@ -395,13 +395,73 @@ a:focus-visible {
   font-size: 9px;
 }
 
-.point-query-content span {
+.radar-station-content span {
   color: #546e7a;
   font-size: 10px;
 }
 
-.point-query-popup .leaflet-popup-tip {
+.radar-station-popup .leaflet-popup-tip {
   box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.12);
+}
+
+.radar-center-icon,
+.radar-station-icon {
+  border: 0;
+  background: transparent;
+}
+
+.radar-center-icon > span {
+  width: 24px;
+  height: 24px;
+  display: block;
+  position: relative;
+  left: 2px;
+  border: 2px solid #ffffff;
+  border-radius: 50% 50% 50% 4px;
+  transform: rotate(-45deg);
+  background: #039be5;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.34);
+}
+
+.radar-center-icon > span::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.radar-station-icon > span {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  position: relative;
+  place-items: center;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  color: #3e3420;
+  background: #fbc02d;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.radar-station-icon > span::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 20px;
+  border-width: 5px 3px 0;
+  border-style: solid;
+  border-color: #fbc02d transparent transparent;
+}
+
+.radar-caption {
+  border-left: 3px solid #039be5;
 }
 
 @media (max-width: 700px) {

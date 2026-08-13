@@ -108,14 +108,18 @@ test("supports clicking station markers to show their names", async () => {
   assert.match(stationMap, /stationName\(nearest\)/);
 });
 
-test("finds the nth-nearest station from a clicked map point", async () => {
+test("shows the first through nth-nearest stations from a draggable pin", async () => {
   const stationMap = await readFile(
     new URL("../app/StationMap.tsx", import.meta.url),
     "utf8",
   );
 
-  assert.match(stationMap, /pointQueryResult/);
+  assert.match(stationMap, /radarQueryResult/);
   assert.match(stationMap, /setQueryPoint\(\[event\.latlng\.lat/);
-  assert.match(stationMap, /番目に近い駅/);
+  assert.match(stationMap, /draggable: true/);
+  assert.match(stationMap, /centerMarker\.on\("dragend"/);
+  assert.match(stationMap, /ranked\.slice\(0, rank\)/);
+  assert.match(stationMap, /\$\{index \+ 1\}番目に近い駅/);
+  assert.match(stationMap, /1〜\{radarQueryResult\.stations\.length\}位/);
   assert.match(stationMap, /formatDistance/);
 });
