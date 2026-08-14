@@ -123,6 +123,11 @@ const stationPrefecture = (station: StationTuple) => station[6];
 const stationClosed = (station: StationTuple) => station[7] === 1;
 const routeClosed = (route: RouteTuple) => route[3] === 1;
 
+function publicAsset(path: string) {
+  const base = import.meta.env.BASE_URL || "/";
+  return `${base}${path.replace(/^\/+/, "")}`;
+}
+
 function rankingPoint(lat: number, lng: number): [number, number] {
   const sine = Math.max(
     -0.9999,
@@ -228,7 +233,7 @@ export function StationMap() {
 
   useEffect(() => {
     let active = true;
-    fetch("/data/stations.json")
+    fetch(publicAsset("data/stations.json"))
       .then((response) => {
         if (!response.ok) throw new Error("station data unavailable");
         return response.json() as Promise<StationData>;
@@ -246,7 +251,7 @@ export function StationMap() {
 
   useEffect(() => {
     let active = true;
-    fetch("/data/routes.json")
+    fetch(publicAsset("data/routes.json"))
       .then((response) => {
         if (!response.ok) throw new Error("route data unavailable");
         return response.json() as Promise<RouteData>;
@@ -263,7 +268,7 @@ export function StationMap() {
   }, []);
 
   useEffect(() => {
-    const worker = new Worker("/order-region-worker.js");
+    const worker = new Worker(publicAsset("order-region-worker.js"));
     regionWorkerRef.current = worker;
 
     worker.onmessage = (event: MessageEvent<ExactRegionResult & {
@@ -1041,14 +1046,16 @@ export function StationMap() {
           </div>
         )}
 
-        <a
-          className="data-credit"
-          href="https://github.com/Seo-4d696b75/station_database"
-          target="_blank"
-          rel="noreferrer"
-        >
-          station data: CC BY-SA 4.0
-        </a>
+        <div className="data-credit">
+          <span>非公式ファンツール</span>
+          <a
+            href="https://github.com/Seo-4d696b75/station_database"
+            target="_blank"
+            rel="noreferrer"
+          >
+            駅・路線データ: station_database (CC BY-SA 4.0)
+          </a>
+        </div>
       </section>
     </main>
   );

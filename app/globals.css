@@ -358,10 +358,21 @@ a:focus-visible {
   z-index: 750;
   left: 4px;
   bottom: 3px;
+  display: flex;
+  gap: 5px;
   color: #616161;
-  text-decoration: none;
   text-shadow: 0 1px #ffffff;
   font-size: 8px;
+}
+
+.data-credit span::after {
+  content: "・";
+  margin-left: 5px;
+}
+
+.data-credit a {
+  color: inherit;
+  text-decoration: none;
 }
 
 .map .leaflet-control-attribution {
