@@ -132,3 +132,20 @@ test("shows the first through nth-nearest stations from a draggable pin", async 
   assert.match(styles, /border-width: 14px 4px 0/);
   assert.doesNotMatch(styles, /\.radar-center-icon > span \{[^}]*rotate/s);
 });
+
+test("keeps the toolbar visible after choosing a rank on iOS Safari", async () => {
+  const stationMap = await readFile(
+    new URL("../app/StationMap.tsx", import.meta.url),
+    "utf8",
+  );
+  const styles = await readFile(
+    new URL("../app/globals.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(stationMap, /event\.currentTarget\.blur\(\)/);
+  assert.match(stationMap, /window\.scrollTo\(0, 0\)/);
+  assert.match(stationMap, /window\.setTimeout\(restoreViewport, 240\)/);
+  assert.match(styles, /\.app-shell \{[^}]*position: fixed/s);
+  assert.match(styles, /\.app-shell \{[^}]*min-height: 0/s);
+});

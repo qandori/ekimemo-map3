@@ -926,7 +926,19 @@ export function StationMap() {
           <span>順位</span>
           <select
             value={rank}
-            onChange={(event) => setRank(Number(event.target.value))}
+            onChange={(event) => {
+              setRank(Number(event.currentTarget.value));
+              event.currentTarget.blur();
+
+              const restoreViewport = () => {
+                window.scrollTo(0, 0);
+                document.documentElement.scrollTop = 0;
+                document.body.scrollTop = 0;
+                mapRef.current?.invalidateSize({ pan: false });
+              };
+              window.requestAnimationFrame(restoreViewport);
+              window.setTimeout(restoreViewport, 240);
+            }}
             aria-label="近さの順位"
           >
             {Array.from({ length: 21 }, (_, index) => index + 1).map((value) => (
