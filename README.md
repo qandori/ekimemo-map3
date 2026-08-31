@@ -29,7 +29,7 @@ npm run build:github
 ## データと地図
 
 - 駅・路線データ: [Seo-4d696b75/station_database](https://github.com/Seo-4d696b75/station_database)（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja)、本サイト用に加工）
-- 背景地図: [OpenStreetMap](https://www.openstreetmap.org/copyright) / [CARTO](https://carto.com/attribution/)
+- 背景地図: [国土地理院「淡色地図」](https://maps.gsi.go.jp/development/ichiran.html)（ズームレベル5〜8の海岸線データ: U.S. NIMA VMAP0）
 
 駅・路線データの正確性・完全性・最新性は保証されません。経路案内や安全に関わる用途には使用しないでください。
 
