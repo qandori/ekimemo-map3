@@ -196,7 +196,11 @@ function resizeCanvas(
   return { context, width: size.x, height: size.y };
 }
 
-export function StationMap() {
+type StationMapProps = {
+  cartoBasemapKey?: string;
+};
+
+export function StationMap({ cartoBasemapKey }: StationMapProps) {
   const mapNodeRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const leafletRef = useRef<typeof Leaflet | null>(null);
@@ -325,14 +329,28 @@ export function StationMap() {
         })
         .setView([36.45, 137.1], 5);
 
-      leaflet
-        .tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
-          maxNativeZoom: 18,
-          maxZoom: 18,
-          attribution:
-            '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a> / Shoreline: U.S. NIMA VMAP0',
-        })
-        .addTo(map);
+      if (cartoBasemapKey) {
+        leaflet
+          .tileLayer(
+            `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoBasemapKey)}`,
+            {
+              subdomains: "abcd",
+              maxZoom: 20,
+              attribution:
+                '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            },
+          )
+          .addTo(map);
+      } else {
+        leaflet
+          .tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+            maxNativeZoom: 18,
+            maxZoom: 18,
+            attribution:
+              '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a> / Shoreline: U.S. NIMA VMAP0',
+          })
+          .addTo(map);
+      }
       leaflet.control.zoom({ position: "bottomright" }).addTo(map);
 
       const pane = map.getPanes().overlayPane;
@@ -368,7 +386,7 @@ export function StationMap() {
       radarCenterMarkerRef.current = null;
       radarStationsLayerRef.current = null;
     };
-  }, []);
+  }, [cartoBasemapKey]);
 
   const visibleStations = useMemo(() => {
     if (!data) return [];
