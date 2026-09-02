@@ -201,9 +201,10 @@ function projectedContainerPoint(
   lat: number,
   lng: number,
 ) {
-  return map
+  const layerPoint = map
     .project([lat, lng], map.getZoom())
     .subtract(map.getPixelOrigin());
+  return map.layerPointToContainerPoint(layerPoint);
 }
 
 type StationMapProps = {
