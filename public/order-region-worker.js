@@ -60,6 +60,47 @@ function makeCell(subset, lines, clip, epsilon) {
   return { flags, polygon };
 }
 
+function clipToRectangle(polygon, rectangle, epsilon) {
+  let clipped = polygon;
+  clipped = clipPolygon(clipped, [1, 0, rectangle[0]], true, epsilon);
+  clipped = clipPolygon(clipped, [1, 0, rectangle[2]], false, epsilon);
+  clipped = clipPolygon(clipped, [0, 1, rectangle[1]], true, epsilon);
+  clipped = clipPolygon(clipped, [0, 1, rectangle[3]], false, epsilon);
+  return clipped;
+}
+
+function clipSegmentToRectangle(start, end, rectangle, epsilon) {
+  const deltaX = end[0] - start[0];
+  const deltaY = end[1] - start[1];
+  const directions = [-deltaX, deltaX, -deltaY, deltaY];
+  const distances = [
+    start[0] - rectangle[0],
+    rectangle[2] - start[0],
+    start[1] - rectangle[1],
+    rectangle[3] - start[1],
+  ];
+  let minimum = 0;
+  let maximum = 1;
+
+  for (let index = 0; index < directions.length; index += 1) {
+    const direction = directions[index];
+    const distance = distances[index];
+    if (Math.abs(direction) <= epsilon) {
+      if (distance < -epsilon) return null;
+      continue;
+    }
+    const ratio = distance / direction;
+    if (direction < 0) minimum = Math.max(minimum, ratio);
+    else maximum = Math.min(maximum, ratio);
+    if (minimum > maximum + epsilon) return null;
+  }
+
+  return [
+    [start[0] + deltaX * minimum, start[1] + deltaY * minimum],
+    [start[0] + deltaX * maximum, start[1] + deltaY * maximum],
+  ];
+}
+
 function stationEdges(polygon, lines, tolerance) {
   const edges = [];
   if (polygon.length < 3) return edges;
@@ -108,7 +149,7 @@ function insertSorted(subset, value) {
 }
 
 self.onmessage = (event) => {
-  const { id, key, rank, clip, lines } = event.data;
+  const { id, key, rank, clip, outputClip = clip, lines } = event.data;
 
   try {
     const maximumDepth = Math.max(0, Math.min(20, Number(rank) - 1));
@@ -129,13 +170,24 @@ self.onmessage = (event) => {
       const subset = queue[cursor];
       const { flags, polygon } = makeCell(subset, lines, clip, lineEpsilon);
       if (polygon.length < 3) continue;
-      cells.push(polygon);
+      const visiblePolygon = clipToRectangle(
+        polygon,
+        outputClip,
+        lineEpsilon,
+      );
+      if (visiblePolygon.length >= 3) cells.push(visiblePolygon);
 
       for (const edge of stationEdges(polygon, lines, edgeTolerance)) {
         if (flags[edge.index] === 1) continue;
 
         if (subset.length === maximumDepth) {
-          boundarySegments.push([edge.start, edge.end]);
+          const visibleSegment = clipSegmentToRectangle(
+            edge.start,
+            edge.end,
+            outputClip,
+            coordinateEpsilon,
+          );
+          if (visibleSegment) boundarySegments.push(visibleSegment);
           continue;
         }
 

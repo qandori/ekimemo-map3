@@ -196,6 +196,16 @@ function resizeCanvas(
   return { context, width: size.x, height: size.y };
 }
 
+function projectedContainerPoint(
+  map: Leaflet.Map,
+  lat: number,
+  lng: number,
+) {
+  return map
+    .project([lat, lng], map.getZoom())
+    .subtract(map.getPixelOrigin());
+}
+
 type StationMapProps = {
   cartoBasemapKey?: string;
 };
@@ -472,11 +482,12 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
     const inView = visibleStations.filter((station) =>
       paddedBounds.contains([stationLat(station), stationLng(station)]),
     );
-    const points = inView.map((station) => {
-      const point = map.latLngToContainerPoint([
+    const stationPoints = inView.map((station) => {
+      const point = projectedContainerPoint(
+        map,
         stationLat(station),
         stationLng(station),
-      ]);
+      );
       return [point.x, point.y] as [number, number];
     });
 
@@ -531,26 +542,27 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       context.restore();
     }
 
-    if (showVoronoi && points.length > 2) {
-      const delaunay = Delaunay.from(points);
+    if (showVoronoi && visibleStations.length > 1) {
+      const voronoiPoints = visibleStations.map((station) => {
+        const point = projectedContainerPoint(
+          map,
+          stationLat(station),
+          stationLng(station),
+        );
+        return [point.x, point.y] as [number, number];
+      });
+      const delaunay = Delaunay.from(voronoiPoints);
       const voronoi = delaunay.voronoi([0, 0, width, height]);
       context.beginPath();
-      for (let index = 0; index < points.length; index += 1) {
-        const polygon = voronoi.cellPolygon(index);
-        if (!polygon || polygon.length < 3) continue;
-        context.moveTo(polygon[0][0], polygon[0][1]);
-        for (let vertex = 1; vertex < polygon.length; vertex += 1) {
-          context.lineTo(polygon[vertex][0], polygon[vertex][1]);
-        }
-      }
+      voronoi.render(context);
       context.lineWidth = map.getZoom() >= 9 ? 1.15 : 0.72;
       context.strokeStyle = "rgba(18, 51, 67, 0.56)";
       context.stroke();
     }
 
     if (showStations) {
-      for (let index = 0; index < points.length; index += 1) {
-        const [x, y] = points[index];
+      for (let index = 0; index < stationPoints.length; index += 1) {
+        const [x, y] = stationPoints[index];
         const closed = stationClosed(inView[index]);
         context.beginPath();
         context.arc(x, y, map.getZoom() >= 10 ? 3.1 : 2.05, 0, Math.PI * 2);
@@ -565,10 +577,11 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
     }
 
     if (selected) {
-      const point = map.latLngToContainerPoint([
+      const point = projectedContainerPoint(
+        map,
         stationLat(selected),
         stationLng(selected),
-      ]);
+      );
       context.beginPath();
       context.arc(point.x, point.y, 8, 0, Math.PI * 2);
       context.fillStyle = "#ffcb45";
@@ -595,24 +608,34 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       [calculationBounds.getSouth(), calculationBounds.getEast()],
       projectionZoom,
     );
-    const clip: [number, number, number, number] = [
+    const viewportClip: [number, number, number, number] = [
       Math.min(northwest.x, southeast.x) - selectedWorld.x,
       Math.min(northwest.y, southeast.y) - selectedWorld.y,
       Math.max(northwest.x, southeast.x) - selectedWorld.x,
       Math.max(northwest.y, southeast.y) - selectedWorld.y,
     ];
+    const traversalClip: [number, number, number, number] = [
+      Math.min(viewportClip[0], 0),
+      Math.min(viewportClip[1], 0),
+      Math.max(viewportClip[2], 0),
+      Math.max(viewportClip[3], 0),
+    ];
     const key = [
+      data.version,
+      filter,
+      prefecture,
       selected[1],
       rank,
-      ...clip.map((coordinate) => coordinate.toFixed(2)),
+      ...viewportClip.map((coordinate) => coordinate.toFixed(2)),
     ].join(":");
     const exactRegion = regionResultRef.current;
 
     if (exactRegion?.key === key) {
-      const selectedPoint = map.latLngToContainerPoint([
+      const selectedPoint = projectedContainerPoint(
+        map,
         stationLat(selected),
         stationLng(selected),
-      ]);
+      );
       const scale = 2 ** (map.getZoom() - projectionZoom);
 
       rankContext.beginPath();
@@ -652,15 +675,15 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
 
     if (regionPendingKeyRef.current === key || !regionWorkerRef.current) return;
 
-    const clipCorners: Array<[number, number]> = [
-      [clip[0], clip[1]],
-      [clip[2], clip[1]],
-      [clip[2], clip[3]],
-      [clip[0], clip[3]],
+    const traversalCorners: Array<[number, number]> = [
+      [traversalClip[0], traversalClip[1]],
+      [traversalClip[2], traversalClip[1]],
+      [traversalClip[2], traversalClip[3]],
+      [traversalClip[0], traversalClip[3]],
     ];
     const lines: Array<[number, number, number]> = [];
 
-    for (const station of data.stations) {
+    for (const station of visibleStations) {
       if (station[1] === selected[1]) continue;
       const competitorWorld = map.project(
         [stationLat(station), stationLng(station)],
@@ -672,7 +695,7 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       if (lengthSquared < 1e-12) continue;
       const constant = lengthSquared / 2;
       const maximumDotProduct = Math.max(
-        ...clipCorners.map(([x, y]) => vectorX * x + vectorY * y),
+        ...traversalCorners.map(([x, y]) => vectorX * x + vectorY * y),
       );
       if (maximumDotProduct >= constant - 1e-8) {
         lines.push([vectorX, vectorY, constant]);
@@ -689,10 +712,11 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       id: requestId,
       key,
       rank,
-      clip,
+      clip: traversalClip,
+      outputClip: viewportClip,
       lines,
     });
-  }, [data, filter, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
+  }, [data, filter, prefecture, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
 
   useEffect(() => {
     redrawRef.current = redraw;
