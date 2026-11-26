@@ -125,7 +125,7 @@ for (const file of files) {
 const payload = {
   version: 20260731,
   source: "Seo-4d696b75/station_database",
-  license: "CC BY 4.0",
+  license: "CC BY-SA 4.0",
   coordinateScale,
   routes,
 };

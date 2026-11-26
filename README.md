@@ -24,9 +24,11 @@ GitHub Pages用の静的ファイルは次のコマンドで生成できます�
 npm run build:github
 ```
 
+GitHub Pages の公開ビルドには、リポジトリの Actions シークレット `CARTO_BASEMAP_KEY` を設定します。キーは公開ページのブラウザーからも見えるため、CARTO のダッシュボードで公開先のホスト（例 `username.github.io`）に利用を制限してください。ローカルの静的ビルドでも CARTO を表示するには、`VITE_CARTO_BASEMAP_KEY` にローカル用のキーを設定します。
+
 ## データと地図
 
-- 駅・路線データ: [Seo-4d696b75/station_database](https://github.com/Seo-4d696b75/station_database)（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja)、本サイト用に加工）
+- 駅・路線データ: [Seo-4d696b75/station_database v20260731](https://github.com/Seo-4d696b75/station_database/tree/v20260731)（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja)）。駅データは表示用の項目を抽出・整形し、路線形状は点を間引き、座標を丸めています。路線形状の原典は国土交通省の[国土数値情報（鉄道データ）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2023.html)（2008年・2017年版、配布元で加工）です。詳細は[データの出典](public/data/credits.html)を参照してください。
 - 背景地図: [CARTO Positron](https://carto.com/basemaps/) / OpenStreetMap（API キーは実行環境で設定。未設定時は国土地理院の淡色地図を使用）
 
 駅・路線データの正確性・完全性・最新性は保証されません。経路案内や安全に関わる用途には使用しないでください。

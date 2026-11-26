@@ -9,5 +9,6 @@ export default defineConfig({
   build: {
     outDir: "dist-github",
     emptyOutDir: true,
+    license: { fileName: "third-party-licenses.txt" },
   },
 });

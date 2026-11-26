@@ -1091,7 +1091,7 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
         <div className="data-credit">
           <span>非公式ファンツール</span>
           <a
-            href="https://github.com/Seo-4d696b75/station_database"
+            href={publicAsset("data/credits.html")}
             target="_blank"
             rel="noreferrer"
           >

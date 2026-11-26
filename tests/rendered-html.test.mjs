@@ -66,7 +66,7 @@ test("ships the complete versioned station dataset", async () => {
   assert.match(packageJson, /"leaflet"/);
   assert.match(packageJson, /"d3-delaunay"/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
-  assert.match(page, /<StationMap \/>/);
+  assert.match(page, /<StationMap cartoBasemapKey=\{process\.env\.CARTO_BASEMAP_KEY\} \/>/);
   assert.doesNotMatch(page, /codex-preview|SkeletonPreview/);
 });
 
@@ -90,7 +90,7 @@ test("ships the nationwide railway route layer", async () => {
   );
 
   assert.equal(routeData.version, 20260731);
-  assert.equal(routeData.license, "CC BY 4.0");
+  assert.equal(routeData.license, "CC BY-SA 4.0");
   assert.equal(routeData.routes.length, 634);
   assert.equal(routeData.routes.filter((route) => route[3] === 1).length, 32);
   assert.ok(

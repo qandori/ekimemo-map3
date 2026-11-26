@@ -24,7 +24,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build:github
+      - name: Build the GitHub Pages site
+        env:
+          VITE_CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
+        run: |
+          if [ -z "$VITE_CARTO_BASEMAP_KEY" ]; then
+            echo "::error::Set the CARTO_BASEMAP_KEY Actions secret to build the CARTO basemap."
+            exit 1
+          fi
+          npm run build:github
       - uses: actions/configure-pages@v5
         with:
           enablement: true

@@ -9,4 +9,6 @@ if (!root) {
   throw new Error("Application root was not found");
 }
 
-createRoot(root).render(<StationMap />);
+createRoot(root).render(
+  <StationMap cartoBasemapKey={import.meta.env.VITE_CARTO_BASEMAP_KEY} />,
+);
