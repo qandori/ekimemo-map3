@@ -9,20 +9,22 @@ function signedDistance(point, line) {
 function clipPolygon(polygon, line, keepCloser, epsilon) {
   if (polygon.length === 0) return polygon;
 
-  const clipped = [];
+  let clipped;
   let previous = polygon[polygon.length - 1];
   let previousValue = signedDistance(previous, line);
   let previousInside = keepCloser
     ? previousValue >= -epsilon
     : previousValue <= epsilon;
 
-  for (const current of polygon) {
+  for (let index = 0; index < polygon.length; index += 1) {
+    const current = polygon[index];
     const currentValue = signedDistance(current, line);
     const currentInside = keepCloser
       ? currentValue >= -epsilon
       : currentValue <= epsilon;
 
     if (currentInside !== previousInside) {
+      clipped ??= polygon.slice(0, index);
       const denominator = previousValue - currentValue;
       if (Math.abs(denominator) > Number.EPSILON) {
         const ratio = previousValue / denominator;
@@ -32,14 +34,15 @@ function clipPolygon(polygon, line, keepCloser, epsilon) {
         ]);
       }
     }
-    if (currentInside) clipped.push(current);
+    if (currentInside) clipped?.push(current);
+    else clipped ??= polygon.slice(0, index);
 
     previous = current;
     previousValue = currentValue;
     previousInside = currentInside;
   }
 
-  return clipped;
+  return clipped ?? polygon;
 }
 
 function makeCell(subset, lines, clip, epsilon) {
@@ -101,7 +104,7 @@ function clipSegmentToRectangle(start, end, rectangle, epsilon) {
   ];
 }
 
-function stationEdges(polygon, lines, tolerance) {
+function stationEdges(polygon, lines, lineLengths, tolerance) {
   const edges = [];
   if (polygon.length < 3) return edges;
 
@@ -118,7 +121,7 @@ function stationEdges(polygon, lines, tolerance) {
 
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
-      const length = Math.hypot(line[0], line[1]);
+      const length = lineLengths[index];
       if (length === 0) continue;
       const distance = Math.abs(signedDistance(middle, line)) / length;
       if (distance < closestDistance) {
@@ -129,7 +132,7 @@ function stationEdges(polygon, lines, tolerance) {
 
     if (closestIndex < 0 || closestDistance > tolerance) continue;
     const line = lines[closestIndex];
-    const length = Math.hypot(line[0], line[1]);
+    const length = lineLengths[closestIndex];
     const startDistance = Math.abs(signedDistance(start, line)) / length;
     const endDistance = Math.abs(signedDistance(end, line)) / length;
     if (startDistance <= tolerance * 4 && endDistance <= tolerance * 4) {
@@ -157,6 +160,7 @@ self.onmessage = (event) => {
     const coordinateEpsilon = Math.max(maximumDimension * 1e-10, 1e-8);
     const lineEpsilon = coordinateEpsilon * Math.max(maximumDimension, 1);
     const edgeTolerance = Math.max(maximumDimension * 2e-7, 1e-6);
+    const lineLengths = lines.map(([x, y]) => Math.hypot(x, y));
     const queue = [[]];
     const visited = new Set([""]);
     const cells = [];
@@ -177,7 +181,7 @@ self.onmessage = (event) => {
       );
       if (visiblePolygon.length >= 3) cells.push(visiblePolygon);
 
-      for (const edge of stationEdges(polygon, lines, edgeTolerance)) {
+      for (const edge of stationEdges(polygon, lines, lineLengths, edgeTolerance)) {
         if (flags[edge.index] === 1) continue;
 
         if (subset.length === maximumDepth) {

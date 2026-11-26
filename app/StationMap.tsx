@@ -9,17 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-
-type StationTuple = [
-  code: string,
-  id: number,
-  name: string,
-  kana: string,
-  lat: number,
-  lng: number,
-  prefecture: number,
-  closed: number,
-];
+import { nearestStations, type StationTuple } from "./station-ranking";
 
 type StationData = {
   version: number;
@@ -128,11 +118,6 @@ function publicAsset(path: string) {
   return `${base}${path.replace(/^\/+/, "")}`;
 }
 
-function rankingPoint(lat: number, lng: number): [number, number] {
-  // 駅メモマップ2と同じく、緯度差と経度差を同じ重みで順位付けする。
-  return [lat, lng];
-}
-
 function distanceMeters(
   from: [number, number],
   to: [number, number],
@@ -170,24 +155,28 @@ function readableRouteColor(color: string) {
   return `rgb(${red} ${green} ${blue})`;
 }
 
-function resizeCanvas(
+function prepareCanvas(
   canvas: HTMLCanvasElement,
   map: Leaflet.Map,
   leaflet: typeof Leaflet,
 ) {
   const size = map.getSize();
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  const topLeft = map.containerPointToLayerPoint([0, 0]);
-  leaflet.DomUtil.setPosition(canvas, topLeft);
-  canvas.style.width = `${size.x}px`;
-  canvas.style.height = `${size.y}px`;
-  canvas.width = Math.round(size.x * ratio);
-  canvas.height = Math.round(size.y * ratio);
+  leaflet.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+  const cssWidth = `${size.x}px`;
+  const cssHeight = `${size.y}px`;
+  if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+  if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+  const width = Math.round(size.x * ratio);
+  const height = Math.round(size.y * ratio);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) return null;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, width, height);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, size.x, size.y);
-  return { context, width: size.x, height: size.y };
+  return context;
 }
 
 function projectedContainerPoint(
@@ -211,7 +200,8 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
   const leafletRef = useRef<typeof Leaflet | null>(null);
   const boundaryCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rankCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const redrawRef = useRef<() => void>(() => undefined);
+  const redrawMapRef = useRef<() => void>(() => undefined);
+  const redrawRankRef = useRef<() => void>(() => undefined);
   const stationClickRef = useRef<(event: Leaflet.LeafletMouseEvent) => void>(
     () => undefined,
   );
@@ -291,7 +281,7 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       if (event.data.error) {
         regionResultRef.current = null;
         setRegionError(event.data.error);
-        redrawRef.current();
+        redrawRankRef.current();
         return;
       }
 
@@ -301,7 +291,7 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
         boundarySegments: event.data.boundarySegments,
       };
       setRegionError(null);
-      redrawRef.current();
+      redrawRankRef.current();
     };
 
     worker.onerror = () => {
@@ -372,10 +362,14 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       rankCanvasRef.current = rankCanvas;
       boundaryCanvasRef.current = boundaryCanvas;
 
-      const redraw = () => redrawRef.current();
+      const redraw = () => {
+        redrawMapRef.current();
+        redrawRankRef.current();
+      };
       const showStationName = (event: Leaflet.LeafletMouseEvent) =>
         stationClickRef.current(event);
-      map.on("moveend zoomend resize", redraw);
+      // Leaflet emits moveend immediately after zoomend.
+      map.on("moveend resize", redraw);
       map.on("click", showStationName);
       mapRef.current = map;
       setMapReady(true);
@@ -402,6 +396,13 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       return true;
     });
   }, [data, filter, prefecture]);
+
+  const stationDelaunay = useMemo(
+    () => showVoronoi && visibleStations.length > 1
+      ? Delaunay.from(visibleStations, stationLat, stationLng)
+      : null,
+    [showVoronoi, visibleStations],
+  );
 
   const prefectureCounts = useMemo(() => {
     const counts = Array.from({ length: 48 }, () => 0);
@@ -432,64 +433,33 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
 
   const radarQueryResult = useMemo<RadarQueryResult | null>(() => {
     if (!queryPoint) return null;
-    const origin = rankingPoint(queryPoint[0], queryPoint[1]);
-    const ranked = visibleStations
-      .map((station) => {
-        const projected = rankingPoint(stationLat(station), stationLng(station));
-        return {
-          station,
-          distanceSquared:
-            (projected[0] - origin[0]) ** 2 +
-            (projected[1] - origin[1]) ** 2,
-        };
-      })
-      .sort(
-        (left, right) =>
-          left.distanceSquared - right.distanceSquared ||
-          left.station[1] - right.station[1],
-      );
     return {
       point: queryPoint,
-      stations: ranked.slice(0, rank).map(({ station }) => ({
+      stations: nearestStations(visibleStations, queryPoint, rank).map(({ station }) => ({
         station,
         distanceMeters: distanceMeters(queryPoint, [
           stationLat(station),
           stationLng(station),
         ]),
       })),
-      candidateCount: ranked.length,
+      candidateCount: visibleStations.length,
     };
   }, [queryPoint, rank, visibleStations]);
 
-  const redraw = useCallback(() => {
+  const redrawMap = useCallback(() => {
     const map = mapRef.current;
     const leaflet = leafletRef.current;
     const boundaryCanvas = boundaryCanvasRef.current;
-    const rankCanvas = rankCanvasRef.current;
-    if (!map || !leaflet || !boundaryCanvas || !rankCanvas || !data) return;
+    if (!map || !leaflet || !boundaryCanvas || !data) return;
 
-    const boundaryLayer = resizeCanvas(boundaryCanvas, map, leaflet);
-    const rankLayer = resizeCanvas(rankCanvas, map, leaflet);
-    if (!boundaryLayer || !rankLayer) return;
-
-    const { context } = boundaryLayer;
-    const paddedBounds = map.getBounds().pad(0.32);
-    const inView = visibleStations.filter((station) =>
-      paddedBounds.contains([stationLat(station), stationLng(station)]),
-    );
-    const stationPoints = inView.map((station) => {
-      const point = projectedContainerPoint(
-        map,
-        stationLat(station),
-        stationLng(station),
-      );
-      return [point.x, point.y] as [number, number];
-    });
+    const context = prepareCanvas(boundaryCanvas, map, leaflet);
+    if (!context) return;
+    const bounds = map.getBounds();
+    const zoom = map.getZoom();
 
     if (showRoutes && routeData) {
-      const routeBounds = map.getBounds().pad(0.12);
+      const routeBounds = bounds.pad(0.12);
       const scale = routeData.coordinateScale;
-      const zoom = map.getZoom();
       context.save();
       context.lineCap = "round";
       context.lineJoin = "round";
@@ -537,21 +507,16 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       context.restore();
     }
 
-    if (showVoronoi && visibleStations.length > 1) {
-      const voronoiPoints = visibleStations.map(
-        (station) =>
-          [stationLat(station), stationLng(station)] as [number, number],
-      );
-      const delaunay = Delaunay.from(voronoiPoints);
-      const voronoiBounds = map.getBounds().pad(0.08);
-      const voronoi = delaunay.voronoi([
+    if (stationDelaunay) {
+      const voronoiBounds = bounds.pad(0.08);
+      const voronoi = stationDelaunay.voronoi([
         voronoiBounds.getSouth(),
         voronoiBounds.getWest(),
         voronoiBounds.getNorth(),
         voronoiBounds.getEast(),
       ]);
       context.beginPath();
-      for (let index = 0; index < voronoiPoints.length; index += 1) {
+      for (let index = 0; index < visibleStations.length; index += 1) {
         const polygon = voronoi.cellPolygon(index);
         if (!polygon || polygon.length < 3) continue;
         const first = projectedContainerPoint(
@@ -569,20 +534,24 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
           context.lineTo(point.x, point.y);
         }
       }
-      context.lineWidth = map.getZoom() >= 9 ? 1.15 : 0.72;
+      context.lineWidth = zoom >= 9 ? 1.15 : 0.72;
       context.strokeStyle = "rgba(18, 51, 67, 0.56)";
       context.stroke();
     }
 
     if (showStations) {
-      for (let index = 0; index < stationPoints.length; index += 1) {
-        const [x, y] = stationPoints[index];
-        const closed = stationClosed(inView[index]);
+      const stationBounds = bounds.pad(0.32);
+      for (const station of visibleStations) {
+        const lat = stationLat(station);
+        const lng = stationLng(station);
+        if (!stationBounds.contains([lat, lng])) continue;
+        const { x, y } = projectedContainerPoint(map, lat, lng);
+        const closed = stationClosed(station);
         context.beginPath();
-        context.arc(x, y, map.getZoom() >= 10 ? 3.1 : 2.05, 0, Math.PI * 2);
+        context.arc(x, y, zoom >= 10 ? 3.1 : 2.05, 0, Math.PI * 2);
         context.fillStyle = closed ? "#172f3a" : "#e94c6f";
         context.fill();
-        if (closed && map.getZoom() >= 9) {
+        if (closed && zoom >= 9) {
           context.strokeStyle = "#ffffff";
           context.lineWidth = 0.8;
           context.stroke();
@@ -604,9 +573,16 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       context.strokeStyle = "#0f303a";
       context.stroke();
     }
+  }, [data, filter, routeData, selected, showRoutes, showStations, stationDelaunay, visibleStations]);
 
-    const rankContext = rankLayer.context;
-    if (!selected || !showRankRegion) return;
+  const redrawRank = useCallback(() => {
+    const map = mapRef.current;
+    const leaflet = leafletRef.current;
+    const rankCanvas = rankCanvasRef.current;
+    if (!map || !leaflet || !rankCanvas || !data) return;
+
+    const rankContext = prepareCanvas(rankCanvas, map, leaflet);
+    if (!rankContext || !selected || !showRankRegion) return;
 
     const selectedLat = stationLat(selected);
     const selectedLng = stationLng(selected);
@@ -679,12 +655,6 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
 
     if (regionPendingKeyRef.current === key || !regionWorkerRef.current) return;
 
-    const traversalCorners: Array<[number, number]> = [
-      [traversalClip[0], traversalClip[1]],
-      [traversalClip[2], traversalClip[1]],
-      [traversalClip[2], traversalClip[3]],
-      [traversalClip[0], traversalClip[3]],
-    ];
     const lines: Array<[number, number, number]> = [];
 
     for (const station of visibleStations) {
@@ -694,9 +664,10 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       const lengthSquared = vectorX * vectorX + vectorY * vectorY;
       if (lengthSquared < 1e-12) continue;
       const constant = lengthSquared / 2;
-      const maximumDotProduct = Math.max(
-        ...traversalCorners.map(([x, y]) => vectorX * x + vectorY * y),
-      );
+      // 矩形上で内積が最大になる頂点は、各成分の符号から決まる。
+      const maximumDotProduct =
+        vectorX * traversalClip[vectorX < 0 ? 0 : 2] +
+        vectorY * traversalClip[vectorY < 0 ? 1 : 3];
       if (maximumDotProduct >= constant - 1e-8) {
         lines.push([vectorX, vectorY, constant]);
       }
@@ -716,12 +687,17 @@ export function StationMap({ cartoBasemapKey }: StationMapProps) {
       outputClip: viewportClip,
       lines,
     });
-  }, [data, filter, prefecture, rank, routeData, selected, showRankRegion, showRoutes, showStations, showVoronoi, visibleStations]);
+  }, [data, filter, prefecture, rank, selected, showRankRegion, visibleStations]);
 
   useEffect(() => {
-    redrawRef.current = redraw;
-    redraw();
-  }, [redraw]);
+    redrawMapRef.current = redrawMap;
+    redrawMap();
+  }, [redrawMap]);
+
+  useEffect(() => {
+    redrawRankRef.current = redrawRank;
+    redrawRank();
+  }, [redrawRank]);
 
   useEffect(() => {
     mapRef.current?.closePopup();

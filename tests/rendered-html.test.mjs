@@ -125,7 +125,7 @@ test("shows the first through nth-nearest stations from a draggable pin", async 
   assert.match(stationMap, /setQueryPoint\(\[event\.latlng\.lat/);
   assert.match(stationMap, /draggable: true/);
   assert.match(stationMap, /centerMarker\.on\("dragend"/);
-  assert.match(stationMap, /ranked\.slice\(0, rank\)/);
+  assert.match(stationMap, /nearestStations\(visibleStations, queryPoint, rank\)/);
   assert.match(stationMap, /\$\{index \+ 1\}番目に近い駅/);
   assert.match(stationMap, /1〜\{radarQueryResult\.stations\.length\}位/);
   assert.match(stationMap, /formatDistance/);
